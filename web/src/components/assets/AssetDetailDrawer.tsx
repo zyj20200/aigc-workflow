@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -68,11 +68,22 @@ export function AssetDetailDrawer({ asset, onClose, onToggleFavorite, onDelete }
   const navigate = useNavigate();
   // 关闭动画期间保留最后一次展示的资产
   const [shown, setShown] = useState<AssetDTO | null>(null);
+  const asideRef = useRef<HTMLElement>(null);
   useEffect(() => {
     if (asset) setShown(asset);
   }, [asset]);
 
   const open = asset != null;
+
+  // 关闭时立即暂停播放中的媒体，动画结束后卸载内容彻底停止
+  useEffect(() => {
+    if (open) return;
+    asideRef.current
+      ?.querySelectorAll<HTMLMediaElement>('video, audio')
+      .forEach((el) => el.pause());
+    const t = setTimeout(() => setShown(null), 200);
+    return () => clearTimeout(t);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -107,6 +118,7 @@ export function AssetDetailDrawer({ asset, onClose, onToggleFavorite, onDelete }
     <>
       {open && <div className="fixed inset-0 z-30 bg-black/40" onClick={onClose} />}
       <aside
+        ref={asideRef}
         aria-label="资产详情"
         className={cn(
           'fixed right-0 top-0 z-40 flex h-full w-[420px] max-w-full flex-col border-l border-line-strong bg-ink-900 shadow-2xl transition-transform duration-200',

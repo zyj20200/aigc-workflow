@@ -129,14 +129,18 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
   }
   if (task.status !== 'succeeded' || handledSucceeded.has(task.id)) return;
   handledSucceeded.add(task.id);
-  st.updateNodeData(nodeId, { status: 'succeeded', progress: 100 });
 
   const assets = await Promise.all(
     task.resultAssetIds.map((id) => api.get<AssetDTO>(`/api/assets/${id}`).catch(() => null)),
   );
+  // await 期间可能已切换画布或删除节点：撤销去重标记，等下次回放再处理
   const st2 = useCanvasStore.getState();
   const gnode = st2.nodes.find((n) => n.id === nodeId);
-  if (!gnode) return;
+  if (st2.canvasId !== Number(m[1]) || !gnode) {
+    handledSucceeded.delete(task.id);
+    return;
+  }
+  st2.updateNodeData(nodeId, { status: 'succeeded', progress: 100 });
   const baseX = gnode.position.x + 300;
   const baseY = gnode.position.y;
   let i = 0;
@@ -155,5 +159,24 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
     );
     s.link(nodeId, newId);
     i += 1;
+  }
+}
+
+/** 画布加载后补放：追回画布未挂载期间已终结的任务（成功铺开结果节点 / 失败标红） */
+export async function replayCanvasTasks(canvasId: number): Promise<void> {
+  const tasks = await api.get<TaskDTO[]>('/api/tasks?origin=canvas&limit=200');
+  const st = useCanvasStore.getState();
+  if (st.canvasId !== canvasId) return;
+  const prefix = `canvas:${canvasId}:`;
+  for (const task of tasks) {
+    if (!task.originRef?.startsWith(prefix)) continue;
+    const nodeId = task.originRef.slice(prefix.length);
+    const node = useCanvasStore
+      .getState()
+      .nodes.find((n) => n.id === nodeId && n.type === 'generate');
+    if (!node) continue;
+    const data = node.data as GenerateNodeData;
+    if (data.taskId !== task.id || data.status === 'succeeded') continue;
+    await handleTaskUpdate(task);
   }
 }

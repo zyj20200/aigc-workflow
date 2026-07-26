@@ -17,10 +17,15 @@ export function ResultFeed({ onRerun, onUseAsRef }: Props) {
   const live = useTasksStore((s) => s.tasks);
 
   const tasks = useMemo(() => {
+    const isTerminal = (s: TaskDTO['status']) =>
+      s === 'succeeded' || s === 'failed' || s === 'canceled';
     const map = new Map<number, TaskDTO>();
     for (const t of data ?? []) map.set(t.id, t);
     for (const t of Object.values(live)) {
-      if (t.origin === 'workbench') map.set(t.id, t);
+      if (t.origin !== 'workbench') continue;
+      const row = map.get(t.id);
+      // 不让过期的非终态实时条目覆盖查询返回的终态行
+      if (!row || isTerminal(t.status) || !isTerminal(row.status)) map.set(t.id, t);
     }
     return [...map.values()].sort((a, b) => b.createdAt - a.createdAt || b.id - a.id);
   }, [data, live]);

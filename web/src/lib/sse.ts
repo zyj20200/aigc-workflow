@@ -15,6 +15,10 @@ export function useSSE() {
     const connect = () => {
       if (closed) return;
       es = new EventSource('/api/events');
+      es.onopen = () => {
+        // 断线期间可能漏掉终态事件，重连后重新拉取任务列表兜底
+        qc.invalidateQueries({ queryKey: ['tasks'] });
+      };
       es.onmessage = (ev) => {
         try {
           const data = JSON.parse(ev.data) as SseTaskEvent;

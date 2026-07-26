@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/Input';
 import { EmptyState, Spinner } from '@/components/ui/misc';
 import { AssetCard } from '@/components/assets/AssetCard';
 import { AssetDetailDrawer } from '@/components/assets/AssetDetailDrawer';
+import { useTasksStore } from '@/stores/tasks';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 60;
@@ -58,7 +59,12 @@ export default function AssetsPage() {
         const data = await api.get<{ items: AssetDTO[]; total: number }>(`/api/assets?${search}`);
         if (id !== reqId.current) return;
         setTotal(data.total);
-        setItems((prev) => (append ? [...prev, ...data.items] : data.items));
+        setItems((prev) => {
+          if (!append) return data.items;
+          // 翻页间隔内可能有新资产插到前面，按 id 去重避免重复渲染
+          const seen = new Set(prev.map((i) => i.id));
+          return [...prev, ...data.items.filter((i) => !seen.has(i.id))];
+        });
       } catch (err) {
         if (id === reqId.current) toast.error(err instanceof Error ? err.message : '加载资产失败');
       } finally {
@@ -76,6 +82,15 @@ export default function AssetsPage() {
     setSelection(new Set());
     void load(0, false);
   }, [load]);
+
+  // 页面打开期间有任务生成成功 → 刷新第一页，让新资产及时出现
+  const succeededCount = useTasksStore(
+    (s) => Object.values(s.tasks).filter((t) => t.status === 'succeeded').length,
+  );
+  useEffect(() => {
+    if (succeededCount > 0) void load(0, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [succeededCount]);
 
   const upload = async (file: File) => {
     setUploading(true);

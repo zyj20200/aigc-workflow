@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/Input';
 import { Dialog } from '@/components/ui/Dialog';
 import { EmptyState, Spinner } from '@/components/ui/misc';
 import { CanvasFlow } from '@/canvas/CanvasFlow';
+import { replayCanvasTasks } from '@/canvas/runGenerate';
 import { flushSave, useCanvasStore, type AppNode } from '@/canvas/store';
 import type { Edge } from '@xyflow/react';
 
@@ -65,6 +66,8 @@ export default function CanvasPage() {
       .then((c) => {
         if (stale) return;
         setAll(c.id, c.name, (c.doc?.nodes ?? []) as AppNode[], (c.doc?.edges ?? []) as Edge[]);
+        // 追回画布未挂载期间已完成的生成任务
+        replayCanvasTasks(c.id).catch(() => {});
       })
       .catch((err: any) => toast.error(err?.message || '画布加载失败'));
     return () => {

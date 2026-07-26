@@ -218,3 +218,21 @@ useCanvasStore.subscribe((state, prev) => {
     void doSave();
   }, 1500);
 });
+
+// 刷新 / 关闭标签页时防抖尚未触发 → 用 keepalive 请求立即写盘，避免丢失最近编辑
+window.addEventListener('pagehide', () => {
+  if (!pendingSave) return;
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+  pendingSave = false;
+  const { canvasId, nodes, edges } = useCanvasStore.getState();
+  if (canvasId == null) return;
+  void fetch(`/api/canvases/${canvasId}`, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ doc: { nodes, edges } }),
+    keepalive: true,
+  }).catch(() => {});
+});
