@@ -19,6 +19,8 @@ export type TextNodeData = {
   /** 底部生成面板：指令与文本模型选择（空 = 服务端默认模型） */
   genInstruction?: string;
   genModelId?: number | null;
+  /** 用户手动拉伸后的输入框高度（px）；未设置时随内容自动增高 */
+  textH?: number;
 };
 
 export type MediaNodeData = {

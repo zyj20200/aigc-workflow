@@ -43,14 +43,25 @@ const nodeTypes: NodeTypes = {
 };
 
 const FLOW_OVERRIDES = `
+/* libtv 式 ⊕ 连接点：常态低调，悬停亮起 */
 .react-flow__handle {
-  width: 9px; height: 9px; border-radius: 999px;
-  background: var(--color-ink-700);
-  border: 1.5px solid var(--color-fg-muted);
+  width: 16px; height: 16px; border-radius: 999px;
+  background: var(--color-ink-800);
+  border: 1px solid var(--color-line-strong);
+  display: flex; align-items: center; justify-content: center;
+}
+.react-flow__handle::after {
+  content: '+';
+  color: var(--color-fg-muted);
+  font-size: 12px; line-height: 1; font-weight: 500;
+  pointer-events: none;
 }
 .react-flow__handle:hover, .react-flow__handle.connectingto, .react-flow__handle.valid {
   background: var(--color-tungsten-500);
   border-color: var(--color-tungsten-400);
+}
+.react-flow__handle:hover::after, .react-flow__handle.connectingto::after, .react-flow__handle.valid::after {
+  color: var(--color-ink-950);
 }
 .react-flow__edge-path { stroke-width: 1.5; }
 .react-flow__edge.selected .react-flow__edge-path { stroke: var(--color-tungsten-500) !important; }
@@ -65,10 +76,31 @@ const FLOW_OVERRIDES = `
 .react-flow__attribution { background: transparent; color: var(--color-fg-muted); }
 `;
 
+/* libtv 式暗色画布：中性近黑底、中性深灰节点卡、更亮的连线（仅暗色主题） */
+const DARK_LIBTV = `
+.canvas-dark .react-flow__pane, .canvas-dark { background: #101013 !important; }
+.canvas-dark .react-flow__node > .rounded-card {
+  background: #1b1c20;
+  border-color: rgba(255, 255, 255, 0.08);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.42);
+}
+.canvas-dark .react-flow__node > .rounded-card .bg-ink-900,
+.canvas-dark .react-flow__node > .rounded-card textarea,
+.canvas-dark .react-flow__node > .rounded-card select {
+  background-color: #232428;
+}
+.canvas-dark .react-flow__edge-path { stroke: rgba(255, 255, 255, 0.3); }
+.canvas-dark .react-flow__handle { background: #232428; }
+`;
+
 interface Props {
   /** 从资产库跳转携带的资产：加载完成后放到视口中心 */
   pendingAsset?: AssetDTO | null;
   onPendingConsumed?: () => void;
+}
+
+function cnDark(base: string, isLight: boolean): string {
+  return isLight ? base : `${base} canvas-dark`;
 }
 
 function isTypingTarget(): boolean {
@@ -281,14 +313,14 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
   return (
     <div
       ref={wrapperRef}
-      className="relative h-full w-full"
+      className={cnDark('relative h-full w-full', isLight)}
       onDoubleClick={onDoubleClick}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      <style>{FLOW_OVERRIDES}</style>
+      <style>{FLOW_OVERRIDES + (isLight ? '' : DARK_LIBTV)}</style>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -330,13 +362,13 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
           variant={BackgroundVariant.Dots}
           gap={24}
           size={1}
-          color={isLight ? '#d9d5cd' : '#322f3a'}
+          color={isLight ? '#d9d5cd' : '#26262b'}
         />
         <MiniMap
           pannable
           zoomable
           maskColor={isLight ? 'rgba(244,242,238,0.7)' : 'rgba(20,19,23,0.7)'}
-          nodeColor={isLight ? '#d9d5cd' : '#322f3a'}
+          nodeColor={isLight ? '#d9d5cd' : '#2c2d33'}
           bgColor={isLight ? '#ffffff' : '#1b1a1f'}
         />
         <Controls showInteractive={false} />

@@ -14,6 +14,7 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
      聚焦期间以本地为准，外部变更（撤销/AI 操作写回）在未聚焦时同步进来 */
   const [localText, setLocalText] = useState(data.text);
   const focusedRef = useRef(false);
+  const resizeStartH = useRef(0);
   useEffect(() => {
     if (!focusedRef.current) setLocalText(data.text);
   }, [data.text]);
@@ -36,7 +37,8 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
           rows={2}
           value={localText}
           placeholder="输入提示词…"
-          className="nodrag min-h-[48px] overflow-hidden px-2.5 text-xs"
+          className="nodrag min-h-[48px] !resize-y overflow-y-auto px-2.5 text-xs"
+          style={data.textH ? { height: data.textH } : undefined}
           onFocus={() => {
             focusedRef.current = true;
           }}
@@ -46,9 +48,22 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
           onChange={(e) => {
             setLocalText(e.target.value);
             updateNodeData(id, { text: e.target.value });
-            const el = e.currentTarget;
-            el.style.height = 'auto';
-            el.style.height = `${el.scrollHeight}px`;
+            // 未手动拉伸时随内容自动增高；手动拉伸后尊重用户设定的高度
+            if (!data.textH) {
+              const el = e.currentTarget;
+              el.style.height = 'auto';
+              el.style.height = `${el.scrollHeight}px`;
+            }
+          }}
+          onPointerDown={(e) => {
+            resizeStartH.current = (e.currentTarget as HTMLTextAreaElement).offsetHeight;
+          }}
+          onPointerUp={(e) => {
+            // 仅当本次按下-抬起期间高度真的变了（= 用户拖了 resize 手柄）才持久化
+            const h = Math.round((e.currentTarget as HTMLTextAreaElement).offsetHeight);
+            if (Math.abs(h - resizeStartH.current) > 3 && h >= 48) {
+              updateNodeData(id, { textH: h });
+            }
           }}
         />
       </div>
