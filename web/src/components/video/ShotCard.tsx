@@ -243,13 +243,13 @@ export function ShotCard({
             <span className="text-xs text-fg-secondary">首帧</span>
             <button
               type="button"
-              title={shot.firstFrameAssetId != null ? '更换首帧' : '从资产库选择首帧'}
+              title={shot.firstFrameAssetId != null ? '更换首帧（选择或上传图片）' : '从资产库选择或上传首帧图片'}
               onClick={() => setPickerOpen(true)}
               className={cn(
-                'flex h-8 w-[52px] cursor-pointer items-center justify-center overflow-hidden rounded-[6px] border transition-colors',
+                'flex h-14 cursor-pointer items-center justify-center overflow-hidden rounded-[8px] border transition-colors',
                 shot.firstFrameAssetId != null
-                  ? 'border-line bg-ink-850'
-                  : 'border-dashed border-line-strong text-fg-muted hover:border-tungsten-500/50 hover:text-fg-secondary',
+                  ? 'w-24 border-line bg-ink-850 hover:border-tungsten-500/50'
+                  : 'gap-1.5 border-dashed border-line-strong px-3 text-xs text-fg-muted hover:border-tungsten-500/50 hover:text-fg-secondary',
               )}
             >
               {shot.firstFrameAssetId != null && frameAsset ? (
@@ -259,7 +259,9 @@ export function ShotCard({
                   className="h-full w-full object-cover"
                 />
               ) : (
-                <ImagePlus size={14} />
+                <>
+                  <ImagePlus size={14} /> 选择/上传首帧
+                </>
               )}
             </button>
             {shot.firstFrameAssetId != null && (
@@ -344,8 +346,8 @@ export function ShotCard({
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         kind="image"
-        title="选择首帧图片"
-        onSelect={(a) => onPatch({ firstFrameAssetId: a.id })}
+        title="选择首帧图片（可在弹窗中上传本地图片）"
+        onSelect={(a) => onPatch({ firstFrameAssetId: a.id, mode: 'i2v' })}
       />
       <PaintFrameDialog
         open={paintOpen}
@@ -354,7 +356,7 @@ export function ShotCard({
         imageModels={imageModels}
         defaultModelId={defaultImageModelId}
         frameSize={frameSize}
-        onDone={(assetId) => onPatch({ firstFrameAssetId: assetId })}
+        onDone={(assetId) => onPatch({ firstFrameAssetId: assetId, mode: 'i2v' })}
       />
     </div>
   );

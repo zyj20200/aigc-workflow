@@ -41,6 +41,51 @@ export default function VideoStudioPage() {
     }
   }, [projects, selectedId]);
 
+  /* 资产库「设为首帧生成视频」带入：?firstFrame=<assetId>
+     → 在当前（或新建的）项目里追加一个以该图为首帧的图生视频分镜，跳到分镜步骤 */
+  useEffect(() => {
+    if (!projects) return;
+    const params = new URLSearchParams(window.location.search);
+    const frameId = Number(params.get('firstFrame'));
+    if (!Number.isFinite(frameId) || frameId <= 0) return;
+    window.history.replaceState(null, '', '/video'); // 消费一次即清除，防止重复添加
+
+    void (async () => {
+      try {
+        let pid = projects[0]?.id ?? null;
+        if (selectedId != null && projects.some((p) => p.id === selectedId)) pid = selectedId;
+        if (pid == null) {
+          const created = await api.post<VideoProjectDTO>('/api/video-projects', { name: '未命名项目' });
+          pid = created.id;
+        }
+        const full = await api.get<VideoProjectDTO>(`/api/video-projects/${pid}`);
+        const shot = {
+          id: Math.random().toString(36).slice(2, 10),
+          prompt: '',
+          duration: 5,
+          mode: 'i2v' as const,
+          firstFrameAssetId: frameId,
+          chainTail: false,
+          modelConfigId: null,
+          taskId: null,
+          candidateAssetIds: [],
+          selectedAssetId: null,
+        };
+        const row = await api.patch<VideoProjectDTO>(`/api/video-projects/${pid}`, {
+          shots: [...full.shots, shot],
+        });
+        qc.setQueryData(['video-project', pid], row);
+        await qc.invalidateQueries({ queryKey: ['video-projects'] });
+        setSelectedId(pid);
+        setStep(2);
+        toast.success('已用所选图片创建图生视频分镜，补个画面描述就能生成');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : '带入首帧失败');
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [projects]);
+
   const totalDuration = useMemo(
     () => (project?.shots ?? []).reduce((sum, s) => sum + s.duration, 0),
     [project?.shots],
