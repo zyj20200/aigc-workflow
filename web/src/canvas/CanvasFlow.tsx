@@ -15,6 +15,7 @@ import '@xyflow/react/dist/style.css';
 import { toast } from 'sonner';
 import type { AssetDTO } from '@aigc/shared';
 import { useTasksStore } from '@/stores/tasks';
+import { useThemeStore } from '@/stores/theme';
 import { useCanvasStore, defaultNodeData, type AppNode, type AppNodeType } from '@/canvas/store';
 import { handleTaskUpdate } from '@/canvas/runGenerate';
 import { QuickAddMenu } from '@/canvas/QuickAddMenu';
@@ -65,6 +66,7 @@ function isTypingTarget(): boolean {
 }
 
 function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
+  const isLight = useThemeStore((s) => s.theme === 'light');
   const canvasId = useCanvasStore((s) => s.canvasId);
   const nodes = useCanvasStore((s) => s.nodes);
   const edges = useCanvasStore((s) => s.edges);
@@ -183,17 +185,22 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         defaultEdgeOptions={{
           type: 'smoothstep',
           animated: false,
-          style: { stroke: 'rgba(255,255,255,0.25)' },
+          style: { stroke: 'var(--color-line-strong)' },
         }}
         className="bg-ink-950"
       >
-        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#322f3a" />
+        <Background
+          variant={BackgroundVariant.Dots}
+          gap={24}
+          size={1}
+          color={isLight ? '#d9d5cd' : '#322f3a'}
+        />
         <MiniMap
           pannable
           zoomable
-          maskColor="rgba(20,19,23,0.7)"
-          nodeColor="#322f3a"
-          bgColor="#1b1a1f"
+          maskColor={isLight ? 'rgba(244,242,238,0.7)' : 'rgba(20,19,23,0.7)'}
+          nodeColor={isLight ? '#d9d5cd' : '#322f3a'}
+          bgColor={isLight ? '#ffffff' : '#1b1a1f'}
         />
         <Controls showInteractive={false} />
       </ReactFlow>

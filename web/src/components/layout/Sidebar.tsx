@@ -1,7 +1,8 @@
 import { NavLink } from 'react-router-dom';
-import { Wand2, Workflow, Clapperboard, FolderOpen, Settings } from 'lucide-react';
+import { Wand2, Workflow, Clapperboard, FolderOpen, Settings, Sun, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useTasksStore } from '@/stores/tasks';
+import { useThemeStore } from '@/stores/theme';
 
 const items = [
   { to: '/generate', icon: Wand2, label: '生成' },
@@ -10,6 +11,20 @@ const items = [
   { to: '/assets', icon: FolderOpen, label: '资产' },
   { to: '/settings', icon: Settings, label: '模型' },
 ];
+
+function ThemeToggle() {
+  const theme = useThemeStore((s) => s.theme);
+  const toggle = useThemeStore((s) => s.toggle);
+  return (
+    <button
+      onClick={toggle}
+      title={theme === 'dark' ? '切换到亮色模式' : '切换到暗色模式'}
+      className="mb-2 flex h-8 w-8 items-center justify-center rounded-[8px] text-fg-muted transition-colors hover:bg-ink-850 hover:text-fg-secondary"
+    >
+      {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+    </button>
+  );
+}
 
 /** 左侧导航栏，底部是"任务指示灯"：有任务运行时如钨丝灯呼吸 */
 export function Sidebar() {
@@ -41,6 +56,7 @@ export function Sidebar() {
           </NavLink>
         ))}
       </div>
+      <ThemeToggle />
       <div
         className="flex flex-col items-center gap-1.5 pb-1"
         title={active > 0 ? `${active} 个任务进行中` : '空闲'}

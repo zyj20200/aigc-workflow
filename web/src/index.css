@@ -35,6 +35,33 @@
   color-scheme: dark;
 }
 
+/* 亮色主题：覆盖设计令牌，组件无需改动。
+   基调从"暗房"切到"日光工作室"：暖纸白底、加深的钨丝琥珀保证对比度 */
+:root[data-theme='light'] {
+  color-scheme: light;
+
+  --color-ink-950: #f4f2ee;
+  --color-ink-900: #ffffff;
+  --color-ink-850: #f3f1ec;
+  --color-ink-800: #ece9e3;
+  --color-ink-700: #d9d5cd;
+
+  --color-tungsten-300: #c9882b;
+  --color-tungsten-400: #a06a12;
+  --color-tungsten-500: #b57718;
+  --color-tungsten-600: #8a5a10;
+
+  --color-fg: #26232b;
+  --color-fg-secondary: #5c5964;
+  --color-fg-muted: #8b8792;
+
+  --color-line: rgba(0, 0, 0, 0.08);
+  --color-line-strong: rgba(0, 0, 0, 0.16);
+
+  --color-ok: #16a34a;
+  --color-danger: #dc2626;
+}
+
 html,
 body,
 #root {
