@@ -89,6 +89,7 @@ export function SelectionToolbar() {
   const pasteClipboard = useCanvasStore((s) => s.pasteClipboard);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const dragging = useCanvasStore((s) => s.dragging);
   const selected = nodes.filter((n) => n.selected);
   const node = selected.length === 1 ? selected[0] : null;
   const mediaAssetId = node && (node.type === 'image' || node.type === 'video')
@@ -96,7 +97,7 @@ export function SelectionToolbar() {
     : null;
   const { data: mediaAsset } = useAsset(mediaAssetId);
 
-  if (selected.length === 0) return null;
+  if (selected.length === 0 || dragging) return null;
 
   const duplicate = () => {
     const ids = new Set(selected.map((n) => n.id));

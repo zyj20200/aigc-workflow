@@ -91,6 +91,9 @@ interface CanvasState {
   name: string;
   nodes: AppNode[];
   edges: Edge[];
+  /** 节点拖动中：隐藏选中工具栏与参数面板 */
+  dragging: boolean;
+  setDragging: (v: boolean) => void;
   setAll: (canvasId: number | null, name: string, nodes: AppNode[], edges: Edge[]) => void;
   onNodesChange: (changes: NodeChange<AppNode>[]) => void;
   onEdgesChange: (changes: EdgeChange[]) => void;
@@ -109,6 +112,8 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
   name: '',
   nodes: [],
   edges: [],
+  dragging: false,
+  setDragging: (v) => set({ dragging: v }),
 
   setAll: (canvasId, name, nodes, edges) => {
     cancelPendingSave();

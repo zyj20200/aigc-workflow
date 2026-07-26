@@ -266,7 +266,16 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         panOnDrag={[1, 2]}
         zoomOnDoubleClick={false}
         deleteKeyCode={['Delete', 'Backspace']}
-        onNodeDragStart={() => pushHistory()}
+        onNodeDragStart={() => {
+          pushHistory();
+          useCanvasStore.getState().setDragging(true);
+        }}
+        onNodeDragStop={() => useCanvasStore.getState().setDragging(false)}
+        onSelectionDragStart={() => {
+          pushHistory();
+          useCanvasStore.getState().setDragging(true);
+        }}
+        onSelectionDragStop={() => useCanvasStore.getState().setDragging(false)}
         snapToGrid
         snapGrid={[12, 12]}
         connectionLineType={ConnectionLineType.Bezier}

@@ -23,6 +23,7 @@ export function GenPanel({ id, kind, data }: { id: string; kind: 'image' | 'vide
   const updateNodeData = useCanvasStore((s) => s.updateNodeData);
   const edges = useCanvasStore((s) => s.edges);
   const nodes = useCanvasStore((s) => s.nodes);
+  const dragging = useCanvasStore((s) => s.dragging);
   const [extracting, setExtracting] = useState(false);
 
   const upstream = useMemo(() => {
@@ -83,6 +84,7 @@ export function GenPanel({ id, kind, data }: { id: string; kind: 'image' | 'vide
     <NodeToolbar
       position={Position.Bottom}
       offset={12}
+      isVisible={dragging ? false : undefined}
       className="w-[340px] space-y-2 rounded-[12px] border border-line-strong bg-ink-900/95 p-3 shadow-xl backdrop-blur"
     >
       <div className="flex items-center justify-between">

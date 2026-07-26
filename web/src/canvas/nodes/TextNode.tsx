@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Languages, Loader2, ScanSearch, Sparkles, Type, Wand2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -51,6 +51,14 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
   const edges = useCanvasStore((s) => s.edges);
   const nodes = useCanvasStore((s) => s.nodes);
   const [busy, setBusy] = useState<string | null>(null);
+
+  /* 本地文本状态：输入框的值同步更新，避免绕 store→ReactFlow 一圈导致光标跳到末尾；
+     聚焦期间以本地为准，外部变更（撤销/AI 操作写回）在未聚焦时同步进来 */
+  const [localText, setLocalText] = useState(data.text);
+  const focusedRef = useRef(false);
+  useEffect(() => {
+    if (!focusedRef.current) setLocalText(data.text);
+  }, [data.text]);
 
   /* 上游连入情况：有文本 → 可润色/翻译/按指令处理；有图片 → 可反推提示词 */
   const upstream = useMemo(() => {
@@ -117,10 +125,17 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
       <div className="p-2">
         <Textarea
           rows={2}
-          value={data.text}
+          value={localText}
           placeholder="输入提示词…"
           className="nodrag min-h-[48px] overflow-hidden px-2.5 text-xs"
+          onFocus={() => {
+            focusedRef.current = true;
+          }}
+          onBlur={() => {
+            focusedRef.current = false;
+          }}
           onChange={(e) => {
+            setLocalText(e.target.value);
             updateNodeData(id, { text: e.target.value });
             const el = e.currentTarget;
             el.style.height = 'auto';
