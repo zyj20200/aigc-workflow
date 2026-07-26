@@ -31,8 +31,12 @@ export const openaiImageAdapter: DeclarativeAdapter = {
       n: input.count ?? 1,
       size,
     };
-    // 部分 gpt-image 系模型不接受 response_format 参数，可在模型 params 里关闭
-    if (!ctx.model.params.noResponseFormat) body.response_format = 'b64_json';
+    // 部分 gpt-image 系模型不接受 response_format 参数，可在模型 params 里关闭；
+    // params.responseFormat='url' 可改为 URL 返回（二进制比 base64 小 1/3，多图可并行下载，
+    // 对出口限速的聚合站明显更快）
+    if (!ctx.model.params.noResponseFormat) {
+      body.response_format = ctx.model.params.responseFormat === 'url' ? 'url' : 'b64_json';
+    }
     return {
       url: `${normalizeBase(ctx.model.baseUrl)}/images/generations`,
       method: 'POST' as const,

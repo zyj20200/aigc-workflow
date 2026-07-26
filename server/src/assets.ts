@@ -94,55 +94,62 @@ export async function saveOutputs(
   outputs: MediaOutput[],
   signal?: AbortSignal,
 ): Promise<number[]> {
-  const ids: number[] = [];
-  for (const output of outputs) {
-    if (signal?.aborted) throw new Error('canceled');
-    const { buffer, ext } = await materialize(output, signal);
-    const yyyymm = new Date().toISOString().slice(0, 7).replace('-', '');
-    const rel = path.join('assets', yyyymm, `${nanoid(12)}.${ext}`);
-    const abs = path.join(DATA_DIR, rel);
-    fs.mkdirSync(path.dirname(abs), { recursive: true });
-    fs.writeFileSync(abs, buffer);
+  // 下载/解码/缩略图并行处理（多图结果时显著缩短总时长），入库按原顺序
+  const prepared = await Promise.all(
+    outputs.map(async (output) => {
+      if (signal?.aborted) throw new Error('canceled');
+      const { buffer, ext } = await materialize(output, signal);
+      const yyyymm = new Date().toISOString().slice(0, 7).replace('-', '');
+      const rel = path.join('assets', yyyymm, `${nanoid(12)}.${ext}`);
+      const abs = path.join(DATA_DIR, rel);
+      fs.mkdirSync(path.dirname(abs), { recursive: true });
+      fs.writeFileSync(abs, buffer);
 
-    const kind = kindFromExt(ext);
-    let width: number | undefined;
-    let height: number | undefined;
-    let duration: number | undefined;
-    try {
-      if (kind === 'image') {
-        const m = await sharp(abs).metadata();
-        width = m.width;
-        height = m.height;
-      } else {
-        const m = await probeMedia(abs);
-        width = m.width;
-        height = m.height;
-        duration = m.duration ? Math.round(m.duration * 1000) / 1000 : undefined;
+      const kind = kindFromExt(ext);
+      let width: number | undefined;
+      let height: number | undefined;
+      let duration: number | undefined;
+      try {
+        if (kind === 'image') {
+          const m = await sharp(abs).metadata();
+          width = m.width;
+          height = m.height;
+        } else {
+          const m = await probeMedia(abs);
+          width = m.width;
+          height = m.height;
+          duration = m.duration ? Math.round(m.duration * 1000) / 1000 : undefined;
+        }
+      } catch {
+        /* 探测失败不阻塞 */
       }
-    } catch {
-      /* 探测失败不阻塞 */
-    }
-    const thumbRel = await makeThumb(abs, kind, path.basename(rel, `.${ext}`));
+      const thumbRel = await makeThumb(abs, kind, path.basename(rel, `.${ext}`));
+      return { output, rel, thumbRel, kind, width, height, duration, size: buffer.length };
+    }),
+  );
+
+  const ids: number[] = [];
+  for (const p of prepared) {
     const row = db()
       .insert(schema.assets)
       .values({
-        kind,
-        path: rel,
-        thumbPath: thumbRel,
-        width,
-        height,
-        duration: duration != null ? Math.round(duration) : undefined,
-        size: buffer.length,
+        kind: p.kind,
+        path: p.rel,
+        thumbPath: p.thumbRel,
+        width: p.width,
+        height: p.height,
+        duration: p.duration != null ? Math.round(p.duration) : undefined,
+        size: p.size,
         sourceTaskId,
-        meta: { ...meta, seed: output.seed ?? meta.seed },
+        meta: { ...meta, seed: p.output.seed ?? meta.seed },
         createdAt: Date.now(),
       })
       .returning()
       .get();
     ids.push(row.id);
     // 清理临时来源文件
-    if ('path' in output.data && output.data.path.includes(path.sep + 'tmp' + path.sep)) {
-      fs.rmSync(output.data.path, { force: true });
+    if ('path' in p.output.data && p.output.data.path.includes(path.sep + 'tmp' + path.sep)) {
+      fs.rmSync(p.output.data.path, { force: true });
     }
   }
   return ids;

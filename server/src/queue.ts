@@ -103,8 +103,10 @@ const generationRunner: TaskRunner = async (task, { signal, onProgress }) => {
   const model = resolveModelConfig(task.modelConfigId);
   const adapter = getAdapter(model.kind, model.protocol);
   const ctx = makeAdapterCtx(model);
+  const tProvider = Date.now();
   const outputs = await runAdapter(adapter, task.input, ctx, signal, onProgress);
-  return saveOutputs(task.id, {
+  const tSave = Date.now();
+  const ids = await saveOutputs(task.id, {
     prompt: task.input.prompt,
     negativePrompt: task.input.negativePrompt,
     seed: task.input.seed,
@@ -112,6 +114,11 @@ const generationRunner: TaskRunner = async (task, { signal, onProgress }) => {
     protocol: model.protocol,
     taskType: task.type,
   }, outputs, signal);
+  // 阶段耗时日志：定位"上游已完成但迟迟不显示"这类问题
+  console.log(
+    `[任务#${task.id}] ${task.type} [${model.name}] 提供方 ${((tSave - tProvider) / 1000).toFixed(1)}s · 落库 ${((Date.now() - tSave) / 1000).toFixed(1)}s · ${ids.length} 个结果`,
+  );
+  return ids;
 };
 
 function modelConcurrency(modelConfigId: number | null): number {
