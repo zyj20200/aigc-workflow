@@ -100,6 +100,67 @@ export async function runGenerateNode(nodeId: string): Promise<void> {
   }
 }
 
+/**
+ * 空图片节点的就地生成：基于连入的图片（图生图）/文本（文生图）与节点内指令，
+ * 结果直接填充到该节点（不新建结果节点）。
+ */
+export async function runInplaceGenerate(nodeId: string): Promise<void> {
+  const { nodes, edges, canvasId, updateNodeData } = useCanvasStore.getState();
+  const node = nodes.find((n) => n.id === nodeId);
+  if (!node || node.type !== 'image' || canvasId == null) return;
+  const data = node.data as MediaNodeData;
+  if (data.genStatus === 'running') return;
+  if (data.genModelId == null) {
+    toast.error('请先选择图片模型');
+    return;
+  }
+
+  const sources = edges
+    .filter((e) => e.target === nodeId)
+    .map((e) => nodes.find((n) => n.id === e.source))
+    .filter((n): n is NonNullable<typeof n> => n != null);
+  const upstreamText = sources
+    .filter((n) => n.type === 'text')
+    .map((n) => (n.data as TextNodeData).text.trim())
+    .filter(Boolean)
+    .join('\n');
+  const imageIds = sources
+    .filter((n) => n.type === 'image' && (n.data as MediaNodeData).assetId != null)
+    .map((n) => (n.data as MediaNodeData).assetId as number);
+
+  const prompt = [upstreamText, data.genPrompt?.trim()].filter(Boolean).join('\n');
+  if (!prompt && !imageIds.length) {
+    toast.error('先连入图片/文本，或输入生成指令');
+    return;
+  }
+  if (!prompt && imageIds.length) {
+    toast.error('图生图需要一句指令（例：将背景改为雪夜）');
+    return;
+  }
+
+  try {
+    const task = await api.post<TaskDTO>('/api/generate', {
+      type: imageIds.length ? 'i2i' : 't2i',
+      modelConfigId: data.genModelId,
+      input: {
+        prompt,
+        count: 1,
+        ...(imageIds.length ? { refAssetIds: imageIds } : {}),
+      },
+      origin: 'canvas',
+      originRef: `canvas:${canvasId}:${nodeId}`,
+    });
+    updateNodeData(nodeId, {
+      genStatus: 'running',
+      genTaskId: task.id,
+      genProgress: task.progress ?? 0,
+      genError: undefined,
+    });
+  } catch (err: any) {
+    toast.error(err?.message || '生成请求失败');
+  }
+}
+
 const handledSucceeded = new Set<number>();
 
 /** SSE 任务事件 → 同步生成节点状态；成功后在右侧自动铺开结果节点 */
@@ -110,8 +171,51 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
   const st = useCanvasStore.getState();
   if (Number(m[1]) !== st.canvasId) return;
   const nodeId = m[2];
-  const node = st.nodes.find((n) => n.id === nodeId && n.type === 'generate');
+  const node = st.nodes.find(
+    (n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image'),
+  );
   if (!node) return;
+
+  // 就地生成路径：图片节点自身是产出位
+  if (node.type === 'image') {
+    const mdata = node.data as MediaNodeData;
+    if (mdata.genTaskId !== task.id) return;
+    if (task.status === 'queued' || task.status === 'running') {
+      st.updateNodeData(nodeId, { genStatus: 'running', genProgress: task.progress });
+      return;
+    }
+    if (task.status === 'failed') {
+      st.updateNodeData(nodeId, { genStatus: 'failed', genError: task.error || '生成失败' });
+      return;
+    }
+    if (task.status === 'canceled') {
+      st.updateNodeData(nodeId, { genStatus: 'idle', genProgress: undefined });
+      return;
+    }
+    if (task.status !== 'succeeded' || handledSucceeded.has(task.id)) return;
+    handledSucceeded.add(task.id);
+    const first = task.resultAssetIds[0];
+    const asset = first != null ? await api.get<AssetDTO>(`/api/assets/${first}`).catch(() => null) : null;
+    const st2 = useCanvasStore.getState();
+    if (st2.canvasId !== Number(m[1]) || !st2.nodes.some((n) => n.id === nodeId)) {
+      handledSucceeded.delete(task.id);
+      return;
+    }
+    if (!asset) {
+      st2.updateNodeData(nodeId, { genStatus: 'failed', genError: '结果资产获取失败' });
+      return;
+    }
+    st2.updateNodeData(nodeId, {
+      assetId: asset.id,
+      url: asset.url,
+      thumbUrl: asset.thumbUrl ?? undefined,
+      genStatus: 'idle',
+      genProgress: undefined,
+      genError: undefined,
+    });
+    return;
+  }
+
   const data = node.data as GenerateNodeData;
   if (data.taskId !== task.id) return;
 
@@ -173,10 +277,16 @@ export async function replayCanvasTasks(canvasId: number): Promise<void> {
     const nodeId = task.originRef.slice(prefix.length);
     const node = useCanvasStore
       .getState()
-      .nodes.find((n) => n.id === nodeId && n.type === 'generate');
+      .nodes.find((n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image'));
     if (!node) continue;
-    const data = node.data as GenerateNodeData;
-    if (data.taskId !== task.id || data.status === 'succeeded') continue;
+    if (node.type === 'image') {
+      const mdata = node.data as MediaNodeData;
+      // 就地生成：任务已终结但结果还没落到节点上 → 补放
+      if (mdata.genTaskId !== task.id || mdata.assetId != null) continue;
+    } else {
+      const data = node.data as GenerateNodeData;
+      if (data.taskId !== task.id || data.status === 'succeeded') continue;
+    }
     await handleTaskUpdate(task);
   }
 }

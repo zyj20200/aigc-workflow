@@ -21,6 +21,13 @@ export type MediaNodeData = {
   url?: string;
   thumbUrl?: string;
   duration?: number;
+  /** 就地生成（空图片节点作为产出位，参考 libtv）：连入图片/文本后可直接在节点内生成 */
+  genPrompt?: string;
+  genModelId?: number | null;
+  genStatus?: 'idle' | 'running' | 'failed';
+  genTaskId?: number;
+  genProgress?: number;
+  genError?: string;
 };
 
 export type GenerateTaskType = 't2i' | 'i2i' | 't2v' | 'i2v' | 'v2v';
