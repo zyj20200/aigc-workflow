@@ -66,6 +66,37 @@ export default function GeneratePage() {
   );
   const modelId = modelIds[mode];
 
+  /* 资产库「复用参数」带入：读取一次性 prefill 并清除 */
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('generate-prefill');
+      if (!raw) return;
+      localStorage.removeItem('generate-prefill');
+      const p = JSON.parse(raw) as {
+        mode?: WorkMode;
+        prompt?: string;
+        negativePrompt?: string;
+        seed?: number;
+        width?: number;
+        height?: number;
+        duration?: number;
+      };
+      if (p.mode && MODES.some((m) => m.value === p.mode)) setMode(p.mode);
+      if (typeof p.prompt === 'string') setPrompt(p.prompt);
+      if (typeof p.negativePrompt === 'string') setNegative(p.negativePrompt);
+      if (p.seed != null) setSeed(String(p.seed));
+      if (typeof p.duration === 'number') setDuration(Math.min(15, Math.max(1, Math.round(p.duration))));
+      if (p.width && p.height) {
+        const match = RATIO_PRESETS.find(
+          (r) => Math.abs(r.width / r.height - p.width! / p.height!) < 0.05,
+        );
+        if (match) setRatio(match.ratio);
+      }
+    } catch {
+      /* 损坏的 prefill 忽略 */
+    }
+  }, []);
+
   /* 持久化最近使用的模式与参数 */
   useEffect(() => {
     const data: Persisted = { mode, modelIds, ratio, duration, seed, count };
