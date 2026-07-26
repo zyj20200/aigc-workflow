@@ -7,3 +7,5 @@ onlyBuiltDependencies:
   - sharp
   - ffmpeg-static
   - esbuild
+  - "@ffprobe-installer/linux-x64"
+  - "@ffprobe-installer/linux-x64"
