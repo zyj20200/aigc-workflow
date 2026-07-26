@@ -14,6 +14,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { toast } from 'sonner';
 import type { AssetDTO } from '@aigc/shared';
+import { api } from '@/lib/api';
 import { useTasksStore } from '@/stores/tasks';
 import { useThemeStore } from '@/stores/theme';
 import { useCanvasStore, defaultNodeData, type AppNode, type AppNodeType } from '@/canvas/store';
@@ -163,8 +164,77 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
     setMenu(null);
   };
 
+  /* ---------- 本地文件拖入：落点创建图片/视频节点 ---------- */
+  const dragDepth = useRef(0);
+  const [droppingFiles, setDroppingFiles] = useState(false);
+  const hasFiles = (e: React.DragEvent) => Array.from(e.dataTransfer.types).includes('Files');
+
+  const onDragEnter = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current++;
+    setDroppingFiles(true);
+  };
+  const onDragOver = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+  };
+  const onDragLeave = (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDroppingFiles(false);
+  };
+  const onDrop = async (e: React.DragEvent) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDroppingFiles(false);
+    if (canvasId == null) {
+      toast.error('先选择或新建一个画布');
+      return;
+    }
+    const all = Array.from(e.dataTransfer.files);
+    const files = all.filter((f) => f.type.startsWith('image/') || f.type.startsWith('video/'));
+    if (all.length > files.length) {
+      toast.info(`已忽略 ${all.length - files.length} 个不支持的文件（仅支持图片和视频）`);
+    }
+    if (!files.length) return;
+    const base = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    const toastId = toast.loading(`正在上传 ${files.length} 个文件…`);
+    let ok = 0;
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const asset = await api.upload<AssetDTO>('/api/assets/upload', files[i]);
+        addNode(
+          asset.kind === 'video' ? 'video' : 'image',
+          { x: base.x + (i % 3) * 250, y: base.y + Math.floor(i / 3) * 250 },
+          {
+            assetId: asset.id,
+            url: asset.url,
+            thumbUrl: asset.thumbUrl,
+            duration: asset.duration ?? undefined,
+          },
+        );
+        ok++;
+      } catch (err: any) {
+        toast.error(`${files[i].name} 上传失败：${err?.message || '未知错误'}`);
+      }
+    }
+    if (ok > 0) toast.success(`已添加 ${ok} 个节点`, { id: toastId });
+    else toast.dismiss(toastId);
+  };
+
   return (
-    <div ref={wrapperRef} className="relative h-full w-full" onDoubleClick={onDoubleClick}>
+    <div
+      ref={wrapperRef}
+      className="relative h-full w-full"
+      onDoubleClick={onDoubleClick}
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+    >
       <style>{FLOW_OVERRIDES}</style>
       <ReactFlow
         nodes={nodes}
@@ -206,6 +276,14 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         <Controls showInteractive={false} />
         <SelectionToolbar />
       </ReactFlow>
+
+      {droppingFiles && (
+        <div className="pointer-events-none absolute inset-3 z-30 flex items-center justify-center rounded-[14px] border-2 border-dashed border-tungsten-500/70 bg-tungsten-500/8 backdrop-blur-[1px]">
+          <div className="rounded-[10px] bg-ink-900/90 px-5 py-3 text-sm text-fg shadow-xl">
+            松开鼠标，把图片/视频添加到画布
+          </div>
+        </div>
+      )}
 
       {canvasId != null && nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5">
