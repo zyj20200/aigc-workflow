@@ -55,7 +55,7 @@ pnpm start        # 单进程托管 API + 前端，打开 http://localhost:8787
 
 | 协议 | Base URL 示例 | 说明 |
 |---|---|---|
-| OpenAI 兼容对话 | `https://api.openai.com/v1` 或任意聚合站 | 用于提示词扩写、AI 剧本分镜 |
+| OpenAI 兼容对话 | `https://api.openai.com/v1` 或任意聚合站 | 用于提示词润色、AI 剧本分镜 |
 | OpenAI 兼容绘图 | 同上 | `images/generations`，模型名如 `gpt-image-1` |
 | Gemini 绘图 | `https://generativelanguage.googleapis.com` | 支持参考图（图生图） |
 | Sora 风格视频 | `https://api.openai.com/v1` | `/videos` 异步任务 + 内容下载 |
@@ -65,7 +65,7 @@ pnpm start        # 单进程托管 API + 前端，打开 http://localhost:8787
 | 火山方舟·即梦 | `https://ark.cn-beijing.volces.com` | Seedance 系列 |
 | ComfyUI | `http://127.0.0.1:8188` | 见下方模板配置 |
 
-保存后点「测试连接」验证连通性。在顶部「默认模型」选择常用模型（文本模型必选，剧本/扩写依赖它）。
+保存后点「测试连接」验证连通性。在顶部「默认模型」选择常用模型（文本模型必选，剧本/润色依赖它）。
 
 ### ComfyUI 模板配置
 

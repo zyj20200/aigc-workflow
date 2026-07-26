@@ -12,7 +12,7 @@ interface Props {
   onNegativeChange: (v: string) => void;
 }
 
-/** 提示词输入：主提示词 + 可折叠负面提示词 + AI 扩写 / 翻译 */
+/** 提示词输入：主提示词 + 可折叠负面提示词 + AI 润色 / 翻译 */
 export function PromptBox({ prompt, onPromptChange, negative, onNegativeChange }: Props) {
   const [showNegative, setShowNegative] = useState(false);
   const [busy, setBusy] = useState<'expand' | 'translate' | null>(null);
@@ -26,7 +26,7 @@ export function PromptBox({ prompt, onPromptChange, negative, onNegativeChange }
     try {
       const res = await api.post<{ text: string }>('/api/llm/expand', { text: prompt, mode });
       onPromptChange(res.text);
-      toast.success(mode === 'expand' ? '已扩写' : '已翻译');
+      toast.success(mode === 'expand' ? '已润色' : '已翻译');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : '请求失败');
     } finally {
@@ -63,7 +63,7 @@ export function PromptBox({ prompt, onPromptChange, negative, onNegativeChange }
             onClick={() => void runLlm('expand')}
           >
             {busy !== 'expand' && <Sparkles size={14} />}
-            AI 扩写
+            AI 润色
           </Button>
           <Button
             variant="ghost"

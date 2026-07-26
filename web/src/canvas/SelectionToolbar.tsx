@@ -133,7 +133,7 @@ export function SelectionToolbar() {
     try {
       const res = await api.post<{ text: string }>('/api/llm/expand', { text, mode });
       updateNodeData(n.id, { text: res.text });
-      toast.success(mode === 'expand' ? '已扩写' : '已翻译');
+      toast.success(mode === 'expand' ? '已润色' : '已翻译');
     } catch (err: any) {
       toast.error(err?.message || '处理失败');
     } finally {
@@ -188,7 +188,7 @@ export function SelectionToolbar() {
     <Bar nodeIds={n.id} label={label}>
       {n.type === 'text' && (
         <>
-          <TB icon={<Sparkles size={14} />} label="AI 扩写" onClick={() => runLLM('expand')} loading={busy === 'expand'} />
+          <TB icon={<Sparkles size={14} />} label="AI 润色" onClick={() => runLLM('expand')} loading={busy === 'expand'} />
           <TB icon={<Languages size={14} />} label="译为英文" onClick={() => runLLM('translate')} loading={busy === 'translate'} />
           <Sep />
           <TB icon={<ImageIcon size={14} />} label="文生图" onClick={() => addGenFrom('t2i')} accent />
