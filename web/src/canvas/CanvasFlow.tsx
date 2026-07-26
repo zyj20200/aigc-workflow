@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   useReactFlow,
   type Edge,
+  type FinalConnectionState,
   type NodeTypes,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -27,7 +28,7 @@ import {
   type AppNodeType,
 } from '@/canvas/store';
 import { handleTaskUpdate } from '@/canvas/runGenerate';
-import { QuickAddMenu } from '@/canvas/QuickAddMenu';
+import { ConnectMenu, QuickAddMenu } from '@/canvas/QuickAddMenu';
 import { SelectionToolbar } from '@/canvas/SelectionToolbar';
 import { TextNode } from '@/canvas/nodes/TextNode';
 import { ImageNode } from '@/canvas/nodes/ImageNode';
@@ -89,6 +90,14 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
   const wrapperRef = useRef<HTMLDivElement>(null);
   const clipboardRef = useRef<{ nodes: AppNode[]; edges: Edge[] }>({ nodes: [], edges: [] });
   const [menu, setMenu] = useState<{ x: number; y: number; flowX: number; flowY: number } | null>(null);
+  const [connectMenu, setConnectMenu] = useState<{
+    x: number;
+    y: number;
+    flowX: number;
+    flowY: number;
+    fromNodeId: string;
+    fromHandleType: 'source' | 'target';
+  } | null>(null);
   const { screenToFlowPosition } = useReactFlow();
 
   // SSE 任务事件 → 生成节点状态同步
@@ -178,6 +187,36 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
     setMenu(null);
   };
 
+  /* ---------- 拖出连线松手在空白处 → 引用来源节点新建并连线 ---------- */
+  const onConnectEnd = (event: MouseEvent | TouchEvent, connectionState: FinalConnectionState) => {
+    if (connectionState.isValid || !connectionState.fromNode) return;
+    const pt = 'changedTouches' in event ? event.changedTouches[0] : event;
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const flow = screenToFlowPosition({ x: pt.clientX, y: pt.clientY });
+    setConnectMenu({
+      x: Math.min(pt.clientX - rect.left, rect.width - 184),
+      y: Math.min(pt.clientY - rect.top, rect.height - 150),
+      flowX: flow.x,
+      flowY: flow.y,
+      fromNodeId: connectionState.fromNode.id,
+      fromHandleType: connectionState.fromHandle?.type ?? 'source',
+    });
+  };
+
+  const pickConnectType = (type: AppNodeType) => {
+    if (!connectMenu) return;
+    const { link } = useCanvasStore.getState();
+    const nid = addNode(type, { x: connectMenu.flowX, y: connectMenu.flowY }, defaultNodeData(type));
+    if (connectMenu.fromHandleType === 'source') link(connectMenu.fromNodeId, nid);
+    else link(nid, connectMenu.fromNodeId);
+    // 仅选中新节点，直接弹出其参数面板
+    useCanvasStore.setState((s) => ({
+      nodes: s.nodes.map((nd) => ({ ...nd, selected: nd.id === nid }) as AppNode),
+    }));
+    setConnectMenu(null);
+  };
+
   /* ---------- 本地文件拖入：落点创建图片/视频节点 ---------- */
   const dragDepth = useRef(0);
   const [droppingFiles, setDroppingFiles] = useState(false);
@@ -257,6 +296,7 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
+        onConnectEnd={onConnectEnd}
         fitView
         fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
         minZoom={0.03}
@@ -320,6 +360,15 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
 
       {menu && (
         <QuickAddMenu x={menu.x} y={menu.y} onPick={pickType} onClose={() => setMenu(null)} />
+      )}
+
+      {connectMenu && (
+        <ConnectMenu
+          x={connectMenu.x}
+          y={connectMenu.y}
+          onPick={pickConnectType}
+          onClose={() => setConnectMenu(null)}
+        />
       )}
     </div>
   );

@@ -155,6 +155,123 @@ describe('model-configs routes', () => {
     expect(init.method).toBe('GET');
   });
 
+  it('POST /list-remote parses OpenAI format, dedupes and sorts, sends Bearer auth', async () => {
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ data: [{ id: 'zeta' }, { id: 'alpha' }, { id: 'zeta' }, { id: 'mid' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/list-remote',
+      payload: { baseUrl: 'http://example.local/v1/', apiKey: 'sk-list-key' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().models).toEqual(['alpha', 'mid', 'zeta']);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe('http://example.local/v1/models'); // 末尾斜杠已剥离
+    expect((init.headers as Record<string, string>).authorization).toBe('Bearer sk-list-key');
+  });
+
+  it('POST /list-remote accepts a top-level array fallback', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify([{ id: 'b' }, { id: 'a' }]), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/list-remote',
+      payload: { baseUrl: 'http://example.local/v1' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().models).toEqual(['a', 'b']);
+  });
+
+  it('POST /list-remote returns 400 with Chinese message on upstream error status', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: 'invalid key' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+      ),
+    );
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/list-remote',
+      payload: { baseUrl: 'http://example.local/v1', apiKey: 'sk-bad' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toContain('获取模型列表失败');
+    expect(res.json().error).toContain('401');
+  });
+
+  it('POST /bulk creates enabled rows with correct fields and masked keys', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/bulk',
+      payload: {
+        kind: 'image',
+        protocol: 'openai-image',
+        baseUrl: 'http://example.local/v1',
+        apiKey: 'sk-bulk-key-123456',
+        models: ['model-b', 'model-a'],
+      },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.created).toBe(2);
+    expect(body.skipped).toBe(0);
+    expect(body.items).toHaveLength(2);
+    for (const item of body.items) {
+      expect(item.kind).toBe('image');
+      expect(item.protocol).toBe('openai-image');
+      expect(item.enabled).toBe(true);
+      expect(item.sort).toBe(50);
+      expect(item.name).toBe(item.model);
+      expect(item.apiKey).toBe('sk-***456'); // 脱敏返回
+    }
+    const raw = db().select().from(schema.modelConfigs).all();
+    expect(raw).toHaveLength(2);
+    expect(raw.every((r) => r.apiKey === 'sk-bulk-key-123456')).toBe(true);
+    expect(raw.map((r) => r.model).sort()).toEqual(['model-a', 'model-b']);
+  });
+
+  it('POST /bulk skips models that already exist for the same protocol+model+baseUrl', async () => {
+    const payload = {
+      kind: 'image',
+      protocol: 'openai-image',
+      baseUrl: 'http://example.local/v1',
+      models: ['model-a', 'model-b'],
+    };
+    let res = await app.inject({ method: 'POST', url: '/api/model-configs/bulk', payload });
+    expect(res.json().created).toBe(2);
+    // 第二次导入：其中一个重复，另一个是新的
+    res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/bulk',
+      payload: { ...payload, models: ['model-a', 'model-c'] },
+    });
+    expect(res.json()).toMatchObject({ created: 1, skipped: 1 });
+    // 不同 baseUrl 不算重复
+    res = await app.inject({
+      method: 'POST',
+      url: '/api/model-configs/bulk',
+      payload: { ...payload, baseUrl: 'http://other.local/v1', models: ['model-a'] },
+    });
+    expect(res.json()).toMatchObject({ created: 1, skipped: 0 });
+    expect(db().select().from(schema.modelConfigs).all()).toHaveLength(4);
+  });
+
   it('POST /:id/test reports failure message when the HTTP check fails', async () => {
     vi.stubGlobal(
       'fetch',

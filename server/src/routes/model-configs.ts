@@ -67,6 +67,20 @@ const patchSchema = z.object({
   sort: z.number().int().optional(),
 });
 
+const listRemoteSchema = z.object({
+  baseUrl: z.string().min(1).max(500),
+  apiKey: z.string().max(500).optional(),
+});
+
+const bulkSchema = z.object({
+  kind: z.enum(['text', 'image', 'video']),
+  protocol: z.string().min(1).max(60),
+  baseUrl: z.string().max(500),
+  apiKey: z.string().max(500).optional().default(''),
+  models: z.array(z.string().min(1).max(200)).min(1).max(200),
+  params: z.record(z.string(), z.unknown()).optional(),
+});
+
 function getRow(id: number): Row | undefined {
   return db().select().from(schema.modelConfigs).where(eq(schema.modelConfigs.id, id)).get();
 }
@@ -152,6 +166,82 @@ export async function modelConfigsRoutes(app: FastifyInstance) {
     if (!existing) return reply.code(404).send({ error: '模型配置不存在' });
     db().delete(schema.modelConfigs).where(eq(schema.modelConfigs.id, id)).run();
     return { ok: true };
+  });
+
+  app.post('/api/model-configs/list-remote', async (req, reply) => {
+    const parsed = listRemoteSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const baseUrl = parsed.data.baseUrl.trim().replace(/\/+$/, '');
+    const headers: Record<string, string> = {};
+    if (parsed.data.apiKey) headers.authorization = `Bearer ${parsed.data.apiKey}`;
+    try {
+      const json = await fetchJson(
+        { url: `${baseUrl}/models`, method: 'GET', headers, timeoutMs: 20_000 },
+        new AbortController().signal,
+      );
+      // OpenAI 格式 {data:[{id}]}；兼容顶层数组
+      const raw: unknown[] | null = Array.isArray(json)
+        ? json
+        : Array.isArray((json as any)?.data)
+          ? (json as any).data
+          : null;
+      if (!raw) {
+        return reply.code(400).send({ error: '获取模型列表失败：响应格式无法识别（缺少 data 数组）' });
+      }
+      const ids = raw
+        .map((m: any) => (typeof m === 'string' ? m : m?.id))
+        .filter((s: unknown): s is string => typeof s === 'string' && s.length > 0);
+      return { models: [...new Set(ids)].sort() };
+    } catch (err: any) {
+      return reply.code(400).send({ error: '获取模型列表失败：' + String(err?.message ?? err) });
+    }
+  });
+
+  app.post('/api/model-configs/bulk', async (req, reply) => {
+    const parsed = bulkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? '参数错误' });
+    }
+    const p = parsed.data;
+    // 同 (protocol, model, baseUrl) 组合已存在则跳过
+    const existing = new Set(
+      db()
+        .select()
+        .from(schema.modelConfigs)
+        .where(eq(schema.modelConfigs.protocol, p.protocol))
+        .all()
+        .filter((r) => r.baseUrl === p.baseUrl)
+        .map((r) => r.model),
+    );
+    const items: ModelConfigDTO[] = [];
+    let skipped = 0;
+    for (const model of p.models) {
+      if (existing.has(model)) {
+        skipped++;
+        continue;
+      }
+      existing.add(model);
+      const row = db()
+        .insert(schema.modelConfigs)
+        .values({
+          kind: p.kind,
+          name: model,
+          protocol: p.protocol,
+          baseUrl: p.baseUrl,
+          apiKey: p.apiKey,
+          model,
+          params: p.params ?? {},
+          comfyTemplate: null,
+          enabled: true,
+          sort: 50,
+        })
+        .returning()
+        .get();
+      items.push(toDTO(row));
+    }
+    return { created: items.length, skipped, items };
   });
 
   app.post('/api/model-configs/:id/test', async (req, reply) => {

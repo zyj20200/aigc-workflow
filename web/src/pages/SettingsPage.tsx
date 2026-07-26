@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Film, Image as ImageIcon, Pencil, PlugZap, Plus, Trash2, Type } from 'lucide-react';
+import { Film, Image as ImageIcon, ListPlus, Pencil, PlugZap, Plus, Trash2, Type } from 'lucide-react';
 import type { ModelConfigDTO, ModelKind, SettingsDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { useModelConfigs, useSettings } from '@/lib/queries';
@@ -10,6 +10,7 @@ import { Field, Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { Badge, Spinner } from '@/components/ui/misc';
 import { ModelConfigDialog } from '@/components/settings/ModelConfigDialog';
+import { BulkImportDialog } from '@/components/settings/BulkImportDialog';
 import { PROTOCOL_LABELS } from '@/lib/protocol-presets';
 import { cn } from '@/lib/utils';
 
@@ -57,6 +58,7 @@ export default function SettingsPage() {
   const { data: settings } = useSettings();
 
   const [dialog, setDialog] = useState<{ kind: ModelKind; config?: ModelConfigDTO } | null>(null);
+  const [bulkKind, setBulkKind] = useState<ModelKind | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
   const [conc, setConc] = useState('');
 
@@ -191,9 +193,14 @@ export default function SettingsPage() {
                       <h2 className="text-sm font-semibold">{title}</h2>
                       <span className="meta-mono text-fg-muted">{items.length}</span>
                     </div>
-                    <Button variant="secondary" size="sm" onClick={() => setDialog({ kind })}>
-                      <Plus size={14} /> 添加模型
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Button variant="ghost" size="sm" onClick={() => setBulkKind(kind)}>
+                        <ListPlus size={14} /> 批量导入
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setDialog({ kind })}>
+                        <Plus size={14} /> 添加模型
+                      </Button>
+                    </div>
                   </div>
                   {items.length === 0 ? (
                     <p className="px-4 py-6 text-center text-xs text-fg-muted">
@@ -261,6 +268,7 @@ export default function SettingsPage() {
       {dialog && (
         <ModelConfigDialog open onClose={() => setDialog(null)} kind={dialog.kind} config={dialog.config} />
       )}
+      {bulkKind && <BulkImportDialog open onClose={() => setBulkKind(null)} kind={bulkKind} />}
     </div>
   );
 }

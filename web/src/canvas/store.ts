@@ -14,7 +14,12 @@ import { api } from '@/lib/api';
 
 /* ---------- 节点数据契约 ---------- */
 
-export type TextNodeData = { text: string };
+export type TextNodeData = {
+  text: string;
+  /** 底部生成面板：指令与文本模型选择（空 = 服务端默认模型） */
+  genInstruction?: string;
+  genModelId?: number | null;
+};
 
 export type MediaNodeData = {
   assetId: number | null;
