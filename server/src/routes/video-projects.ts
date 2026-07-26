@@ -1,0 +1,182 @@
+import type { FastifyInstance } from 'fastify';
+import { desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { nanoid } from 'nanoid';
+import type { ShotDTO } from '@aigc/shared';
+import { db, schema } from '../db/index.js';
+import { chatOnce } from '../llm.js';
+import { generateAll, generateShot, getProject } from '../pipeline/shots.js';
+import { enqueueAssemble } from '../pipeline/assemble.js';
+
+const shotSchema = z.object({
+  id: z.string(),
+  prompt: z.string().max(4000),
+  duration: z.number().min(1).max(15),
+  mode: z.enum(['t2v', 'i2v']),
+  firstFrameAssetId: z.number().nullable().optional(),
+  chainTail: z.boolean(),
+  modelConfigId: z.number().nullable().optional(),
+  taskId: z.number().nullable().optional(),
+  candidateAssetIds: z.array(z.number()).default([]),
+  selectedAssetId: z.number().nullable().optional(),
+});
+
+const patchSchema = z.object({
+  name: z.string().min(1).max(120).optional(),
+  idea: z.string().max(4000).optional(),
+  style: z.string().max(1000).optional(),
+  targetDuration: z.number().min(5).max(600).optional(),
+  script: z.string().max(20000).optional(),
+  shots: z.array(shotSchema).max(60).optional(),
+  assemble: z
+    .object({
+      transition: z.enum(['cut', 'xfade', 'fadeblack']),
+      transitionDuration: z.number().min(0.1).max(2),
+      musicAssetId: z.number().nullable().optional(),
+      width: z.number().int().min(256).max(3840),
+      height: z.number().int().min(256).max(2160),
+      fps: z.number().int().min(12).max(60),
+    })
+    .optional(),
+  defaultVideoModelId: z.number().nullable().optional(),
+  defaultImageModelId: z.number().nullable().optional(),
+});
+
+/** LLM 分镜结果的宽容解析：允许包裹在 markdown code fence 里 */
+function parseScriptJson(text: string): { script: string; shots: { prompt: string; duration: number; mode?: string }[] } {
+  const cleaned = text.replace(/^```(?:json)?\s*/m, '').replace(/```\s*$/m, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('LLM 未返回 JSON');
+  const json = JSON.parse(cleaned.slice(start, end + 1));
+  if (typeof json.script !== 'string' || !Array.isArray(json.shots)) throw new Error('JSON 缺少 script/shots 字段');
+  return json;
+}
+
+export async function videoProjectsRoutes(app: FastifyInstance) {
+  app.get('/api/video-projects', async () => {
+    return db().select().from(schema.videoProjects).orderBy(desc(schema.videoProjects.updatedAt)).all();
+  });
+
+  app.get('/api/video-projects/:id', async (req, reply) => {
+    try {
+      return getProject(Number((req.params as any).id));
+    } catch (err: any) {
+      return reply.code(404).send({ error: err.message });
+    }
+  });
+
+  app.post('/api/video-projects', async (req) => {
+    const body = (req.body ?? {}) as { name?: string };
+    return db()
+      .insert(schema.videoProjects)
+      .values({ name: body.name?.trim() || '未命名项目', updatedAt: Date.now() })
+      .returning()
+      .get();
+  });
+
+  app.patch('/api/video-projects/:id', async (req, reply) => {
+    const parsed = patchSchema.safeParse(req.body);
+    if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? '参数错误' });
+    const row = db()
+      .update(schema.videoProjects)
+      .set({ ...parsed.data, updatedAt: Date.now() })
+      .where(eq(schema.videoProjects.id, Number((req.params as any).id)))
+      .returning()
+      .get();
+    if (!row) return reply.code(404).send({ error: '项目不存在' });
+    return row;
+  });
+
+  app.delete('/api/video-projects/:id', async (req, reply) => {
+    const row = db()
+      .delete(schema.videoProjects)
+      .where(eq(schema.videoProjects.id, Number((req.params as any).id)))
+      .returning()
+      .get();
+    if (!row) return reply.code(404).send({ error: '项目不存在' });
+    return { ok: true };
+  });
+
+  /** AI 生成剧本与分镜 */
+  app.post('/api/video-projects/:id/script', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    let project;
+    try {
+      project = getProject(id);
+    } catch (err: any) {
+      return reply.code(404).send({ error: err.message });
+    }
+    const body = (req.body ?? {}) as { idea?: string; style?: string; targetDuration?: number };
+    const idea = body.idea ?? project.idea;
+    const style = body.style ?? project.style;
+    const targetDuration = body.targetDuration ?? project.targetDuration;
+    if (!idea.trim()) return reply.code(400).send({ error: '请先填写创意/主题' });
+
+    const shotCount = Math.max(1, Math.round(targetDuration / 8));
+    const system = `你是专业的短视频导演。根据用户的创意生成剧本和分镜表。
+必须输出严格的 JSON（不要 markdown 代码块外的任何文字）：
+{"script":"完整剧本文字","shots":[{"prompt":"该镜头的画面描述（具体、视觉化、含镜头语言）","duration":秒数,"mode":"t2v"}]}
+要求：共约 ${shotCount} 个镜头；每镜 duration 在 3-15 秒之间，总时长约 ${targetDuration} 秒；每个 prompt 独立完整（不依赖上下文也能生成正确画面），保持角色与风格描述的一致性；风格：${style || '不限'}。`;
+
+    let parsedJson: ReturnType<typeof parseScriptJson>;
+    try {
+      const first = await chatOnce(undefined, system, idea);
+      try {
+        parsedJson = parseScriptJson(first);
+      } catch {
+        // 一次重试，强调仅输出 JSON
+        const second = await chatOnce(undefined, system + '\n再次强调：只输出 JSON 本身。', idea);
+        parsedJson = parseScriptJson(second);
+      }
+    } catch (err: any) {
+      return reply.code(500).send({ error: `剧本生成失败：${err.message}` });
+    }
+
+    const shots: ShotDTO[] = parsedJson.shots.slice(0, 60).map((s, i) => ({
+      id: nanoid(8),
+      prompt: String(s.prompt ?? '').slice(0, 4000),
+      duration: Math.min(15, Math.max(1, Math.round(Number(s.duration) || 5))),
+      mode: 't2v', // 续接镜头在生成时自动转 i2v
+      firstFrameAssetId: null,
+      chainTail: i > 0, // 默认后续镜头尾帧续接
+      modelConfigId: null,
+      taskId: null,
+      candidateAssetIds: [],
+      selectedAssetId: null,
+    }));
+
+    const row = db()
+      .update(schema.videoProjects)
+      .set({ idea, style, targetDuration, script: parsedJson.script, shots, updatedAt: Date.now() })
+      .where(eq(schema.videoProjects.id, id))
+      .returning()
+      .get();
+    return row;
+  });
+
+  app.post('/api/video-projects/:id/shots/:shotId/generate', async (req, reply) => {
+    try {
+      const task = await generateShot(Number((req.params as any).id), String((req.params as any).shotId));
+      return task;
+    } catch (err: any) {
+      return reply.code(400).send({ error: err.message });
+    }
+  });
+
+  app.post('/api/video-projects/:id/generate-all', async (req, reply) => {
+    try {
+      return await generateAll(Number((req.params as any).id));
+    } catch (err: any) {
+      return reply.code(400).send({ error: err.message });
+    }
+  });
+
+  app.post('/api/video-projects/:id/assemble', async (req, reply) => {
+    try {
+      return enqueueAssemble(Number((req.params as any).id));
+    } catch (err: any) {
+      return reply.code(400).send({ error: err.message });
+    }
+  });
+}

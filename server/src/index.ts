@@ -13,6 +13,9 @@ import { llmRoutes } from './routes/llm.js';
 import { modelConfigsRoutes } from './routes/model-configs.js';
 import { settingsRoutes } from './routes/settings.js';
 import { canvasesRoutes } from './routes/canvases.js';
+import { videoProjectsRoutes } from './routes/video-projects.js';
+import { initPipelineSubscriber } from './pipeline/shots.js';
+import { initAssembleRunner } from './pipeline/assemble.js';
 
 export async function buildServer(opts: { dataDir?: string } = {}) {
   ensureDirs();
@@ -34,6 +37,9 @@ export async function buildServer(opts: { dataDir?: string } = {}) {
   await app.register(modelConfigsRoutes);
   await app.register(settingsRoutes);
   await app.register(canvasesRoutes);
+  await app.register(videoProjectsRoutes);
+  initPipelineSubscriber();
+  initAssembleRunner();
 
   // 生成资产静态服务
   await app.register(fastifyStatic, {
