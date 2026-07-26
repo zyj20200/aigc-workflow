@@ -115,13 +115,16 @@ export function SelectionToolbar() {
 
   const n = node!;
 
-  /** 在节点右侧创建预设生成节点并连线 */
+  /** 在节点右侧创建空产出位节点并连线（libtv 模式：选中新节点后在下方面板配置生成） */
   const addGenFrom = (taskType: GenerateTaskType) => {
     const width = (n as any).measured?.width ?? 240;
-    const data = defaultNodeData('generate') as GenerateNodeData;
-    data.taskType = taskType;
-    const gid = addNode('generate', { x: n.position.x + width + 90, y: n.position.y }, data);
+    const outType = taskType === 't2i' || taskType === 'i2i' ? 'image' : 'video';
+    const gid = addNode(outType, { x: n.position.x + width + 90, y: n.position.y }, defaultNodeData(outType));
     link(n.id, gid);
+    // 选中新节点，直接弹出参数面板
+    useCanvasStore.setState((s) => ({
+      nodes: s.nodes.map((nd) => ({ ...nd, selected: nd.id === gid }) as AppNode),
+    }));
   };
 
   const runLLM = async (mode: 'expand' | 'translate') => {

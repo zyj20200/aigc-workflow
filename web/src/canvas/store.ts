@@ -21,11 +21,15 @@ export type MediaNodeData = {
   url?: string;
   thumbUrl?: string;
   duration?: number;
-  /** 就地生成（空图片节点作为产出位，参考 libtv）：连入图片/文本后可直接在节点内生成 */
+  /** 就地生成（媒体节点即产出位，参考 libtv）：参数面板悬浮在选中节点下方 */
   genPrompt?: string;
   genModelId?: number | null;
   /** 视频就地生成时长（秒，1-15） */
   genDuration?: number;
+  /** 图片比例（'1:1'|'4:3'|'3:4'|'16:9'|'9:16'） */
+  genRatio?: string;
+  /** 图片数量 1-4：首张填充本节点（空节点时），其余铺开为兄弟节点 */
+  genCount?: number;
   genStatus?: 'idle' | 'running' | 'failed';
   genTaskId?: number;
   genProgress?: number;
@@ -115,6 +119,10 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       if (n.type === 'generate' && n.data.status === 'running') {
         n = { ...n, data: { ...n.data, status: 'idle' } } as AppNode;
       }
+      // 媒体节点的就地生成同样复位（保留 genTaskId，重放可继续补结果）
+      if ((n.type === 'image' || n.type === 'video') && (n.data as MediaNodeData).genStatus === 'running') {
+        n = { ...n, data: { ...n.data, genStatus: 'idle' } } as AppNode;
+      }
       if (n.width == null && n.type) {
         n = { ...n, width: DEFAULT_NODE_WIDTH[n.type] } as AppNode;
       }
@@ -189,6 +197,13 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
           delete data.taskId;
           delete data.progress;
           delete data.error;
+        }
+        // 媒体节点：剥离生成运行态（genPrompt/genModelId 等参数保留，可继续迭代）
+        if (n.type === 'image' || n.type === 'video') {
+          delete data.genStatus;
+          delete data.genTaskId;
+          delete data.genProgress;
+          delete data.genError;
         }
         return {
           ...n,

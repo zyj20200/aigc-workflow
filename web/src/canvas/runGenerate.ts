@@ -101,9 +101,20 @@ export async function runGenerateNode(nodeId: string): Promise<void> {
   }
 }
 
+/** 图片比例 → 具体尺寸 */
+export const RATIO_SIZES: Record<string, { width: number; height: number }> = {
+  '1:1': { width: 1024, height: 1024 },
+  '4:3': { width: 1152, height: 864 },
+  '3:4': { width: 864, height: 1152 },
+  '16:9': { width: 1280, height: 720 },
+  '9:16': { width: 720, height: 1280 },
+};
+
 /**
- * 空媒体节点的就地生成（图片 / 视频节点均可作为产出位）：
- * 基于连入的视频/图片/文本与节点内指令，结果直接填充到该节点（不新建结果节点）。
+ * 媒体节点的就地生成（libtv 产出位模式）：
+ * 空节点 → 首个结果填充自身，其余结果铺开为兄弟节点；
+ * 已有内容的节点 → 全部结果落到新节点（不覆盖原结果）。
+ * 新节点继承生成参数并直连相同上游，可继续调参迭代。
  */
 export async function runInplaceGenerate(nodeId: string): Promise<void> {
   const { nodes, edges, canvasId, updateNodeData } = useCanvasStore.getState();
@@ -162,7 +173,10 @@ export async function runInplaceGenerate(nodeId: string): Promise<void> {
       return;
     }
     type = imageIds.length ? 'i2i' : 't2i';
-    input.count = 1;
+    input.count = Math.min(4, Math.max(1, data.genCount ?? 1));
+    const size = RATIO_SIZES[data.genRatio ?? '1:1'] ?? RATIO_SIZES['1:1'];
+    input.width = size.width;
+    input.height = size.height;
     if (imageIds.length) input.refAssetIds = imageIds;
   }
 
@@ -174,6 +188,12 @@ export async function runInplaceGenerate(nodeId: string): Promise<void> {
       origin: 'canvas',
       originRef: `canvas:${canvasId}:${nodeId}`,
     });
+    // 提交往返期间可能切换了画布/删除了节点：任务照常执行，结果只入资产库
+    const now = useCanvasStore.getState();
+    if (now.canvasId !== canvasId || !now.nodes.some((n) => n.id === nodeId)) {
+      toast.info('任务已提交；当前节点已不在画布上，结果将保存到资产库');
+      return;
+    }
     updateNodeData(nodeId, {
       genStatus: 'running',
       genTaskId: task.id,
@@ -213,31 +233,65 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
       return;
     }
     if (task.status === 'canceled') {
-      st.updateNodeData(nodeId, { genStatus: 'idle', genProgress: undefined });
+      st.updateNodeData(nodeId, { genStatus: 'idle', genTaskId: undefined, genProgress: undefined });
       return;
     }
     if (task.status !== 'succeeded' || handledSucceeded.has(task.id)) return;
     handledSucceeded.add(task.id);
-    const first = task.resultAssetIds[0];
-    const asset = first != null ? await api.get<AssetDTO>(`/api/assets/${first}`).catch(() => null) : null;
+    const assets = (
+      await Promise.all(
+        task.resultAssetIds.map((id) => api.get<AssetDTO>(`/api/assets/${id}`).catch(() => null)),
+      )
+    ).filter((a): a is AssetDTO => a != null);
     const st2 = useCanvasStore.getState();
-    if (st2.canvasId !== Number(m[1]) || !st2.nodes.some((n) => n.id === nodeId)) {
+    const target = st2.nodes.find((n) => n.id === nodeId);
+    if (st2.canvasId !== Number(m[1]) || !target) {
       handledSucceeded.delete(task.id);
       return;
     }
-    if (!asset) {
+    if (!assets.length) {
       st2.updateNodeData(nodeId, { genStatus: 'failed', genError: '结果资产获取失败' });
       return;
     }
-    st2.updateNodeData(nodeId, {
-      assetId: asset.id,
-      url: asset.url,
-      thumbUrl: asset.thumbUrl ?? undefined,
-      ...(node.type === 'video' ? { duration: asset.duration ?? undefined } : {}),
-      genStatus: 'idle',
-      genProgress: undefined,
-      genError: undefined,
+
+    const tdata = target.data as MediaNodeData;
+    const fillOf = (a: AssetDTO) => ({
+      assetId: a.id,
+      url: a.url,
+      thumbUrl: a.thumbUrl ?? undefined,
+      ...(node.type === 'video' ? { duration: a.duration ?? undefined } : {}),
     });
+
+    // 节点为空 → 首个结果填充自身；已有内容（再次生成）→ 全部结果落新节点，不覆盖
+    let rest = assets;
+    if (tdata.assetId == null) {
+      st2.updateNodeData(nodeId, { ...fillOf(assets[0]), genStatus: 'idle', genTaskId: undefined, genProgress: undefined, genError: undefined });
+      rest = assets.slice(1);
+    } else {
+      st2.updateNodeData(nodeId, { genStatus: 'idle', genTaskId: undefined, genProgress: undefined, genError: undefined });
+    }
+
+    // 其余结果铺开为兄弟节点：继承生成参数、直连相同上游
+    if (rest.length) {
+      const s = useCanvasStore.getState();
+      const incoming = s.edges.filter((e) => e.target === nodeId).map((e) => e.source);
+      const height = (target as any).measured?.height ?? 200;
+      const inheritedParams = {
+        genPrompt: tdata.genPrompt,
+        genModelId: tdata.genModelId,
+        genDuration: tdata.genDuration,
+        genRatio: tdata.genRatio,
+        genCount: tdata.genCount,
+      };
+      rest.forEach((a, i) => {
+        const nid = s.addNode(
+          node.type as 'image' | 'video',
+          { x: target.position.x, y: target.position.y + height + 60 + i * (height + 60) },
+          { ...fillOf(a), ...inheritedParams },
+        );
+        for (const src of incoming) s.link(src, nid);
+      });
+    }
     return;
   }
 
@@ -308,8 +362,8 @@ export async function replayCanvasTasks(canvasId: number): Promise<void> {
     if (!node) continue;
     if (node.type === 'image' || node.type === 'video') {
       const mdata = node.data as MediaNodeData;
-      // 就地生成：任务已终结但结果还没落到节点上 → 补放
-      if (mdata.genTaskId !== task.id || mdata.assetId != null) continue;
+      // 就地生成：genTaskId 尚未被消费（成功后会清除）→ 补放
+      if (mdata.genTaskId !== task.id) continue;
     } else {
       const data = node.data as GenerateNodeData;
       if (data.taskId !== task.id || data.status === 'succeeded') continue;

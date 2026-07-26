@@ -1,54 +1,18 @@
-import { useMemo, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Film, RefreshCw, Sparkles, Square } from 'lucide-react';
-import { toast } from 'sonner';
-import { api } from '@/lib/api';
-import { useModelConfigs } from '@/lib/queries';
+import { Film, RefreshCw } from 'lucide-react';
 import { cn, formatDuration } from '@/lib/utils';
-import { Button } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Select';
-import { Input, Textarea } from '@/components/ui/Input';
-import { ProgressRing } from '@/components/ui/misc';
 import { AssetPickerDialog } from '@/components/assets/AssetPickerDialog';
-import { useCanvasStore, type MediaNodeData, type TextNodeData, type VideoFlowNode } from '@/canvas/store';
-import { runInplaceGenerate } from '@/canvas/runGenerate';
+import { useCanvasStore, type VideoFlowNode } from '@/canvas/store';
+import { GenPanel } from '@/canvas/GenPanel';
 import { WidthResizeHandle } from '@/canvas/WidthResizeHandle';
 
 export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
   const updateNodeData = useCanvasStore((s) => s.updateNodeData);
-  const edges = useCanvasStore((s) => s.edges);
-  const nodes = useCanvasStore((s) => s.nodes);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [lightbox, setLightbox] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
-
-  /* 上游连入情况：视频 → 视频转绘产出位；图片 → 图生视频产出位；文本 → 文生视频产出位 */
-  const upstream = useMemo(() => {
-    const sources = edges
-      .filter((e) => e.target === id)
-      .map((e) => nodes.find((n) => n.id === e.source))
-      .filter((n): n is NonNullable<typeof n> => n != null);
-    return {
-      videoCount: sources.filter((n) => n.type === 'video' && (n.data as MediaNodeData).assetId != null).length,
-      imageCount: sources.filter((n) => n.type === 'image' && (n.data as MediaNodeData).assetId != null).length,
-      hasText: sources.some((n) => n.type === 'text' && (n.data as TextNodeData).text.trim()),
-    };
-  }, [edges, nodes, id]);
-  const canInplace =
-    data.assetId == null && (upstream.videoCount > 0 || upstream.imageCount > 0 || upstream.hasText);
-
-  const { data: videoModels } = useModelConfigs('video');
-  const enabledModels = (videoModels ?? []).filter((mm) => mm.enabled);
-
-  const cancelInplace = async () => {
-    if (!data.genTaskId) return;
-    try {
-      await api.post(`/api/tasks/${data.genTaskId}/cancel`);
-    } catch (err: any) {
-      toast.error(err?.message || '取消失败');
-    }
-  };
 
   return (
     <div
@@ -58,21 +22,20 @@ export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
       )}
     >
       {selected && <WidthResizeHandle id={id} />}
+      {/* 选中后：libtv 式参数面板悬浮在节点下方 */}
+      <GenPanel id={id} kind="video" data={data} />
+
       <div className="flex items-center justify-between px-3 pt-2 pb-1.5">
         <span className="meta-mono text-fg-muted">
           视频{data.assetId != null ? ` #${data.assetId}` : ''}
         </span>
-        {data.assetId != null ? (
-          <button
-            className="nodrag cursor-pointer text-fg-muted transition-colors hover:text-fg-secondary"
-            title="更换视频"
-            onClick={() => setPickerOpen(true)}
-          >
-            <RefreshCw size={12} />
-          </button>
-        ) : (
-          <Film size={12} className="text-fg-muted" />
-        )}
+        <button
+          className="nodrag cursor-pointer text-fg-muted transition-colors hover:text-fg-secondary"
+          title={data.assetId != null ? '更换视频' : '从资产库选择视频'}
+          onClick={() => setPickerOpen(true)}
+        >
+          {data.assetId != null ? <RefreshCw size={12} /> : <Film size={12} />}
+        </button>
       </div>
       {data.url ? (
         <div className="relative">
@@ -84,7 +47,7 @@ export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
             loop
             playsInline
             preload="metadata"
-            className="block max-h-[240px] w-full cursor-zoom-in rounded-b-card object-cover"
+            className="block w-full cursor-zoom-in rounded-b-card"
             onMouseEnter={() => void videoRef.current?.play().catch(() => {})}
             onMouseLeave={() => {
               const el = videoRef.current;
@@ -101,86 +64,20 @@ export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
             </span>
           )}
         </div>
-      ) : canInplace ? (
-        /* 就地生成面板（libtv 式产出位）：基于连入视频/图片/文本 + 指令，在本节点内生成 */
-        <div className="space-y-1.5 px-2.5 pb-2.5 pt-0.5">
-          <div className="meta-mono text-fg-muted">
-            {upstream.videoCount > 0
-              ? '基于连入视频转绘'
-              : upstream.imageCount > 0
-                ? '以连入图片为首帧生成'
-                : '基于连入文本生成'}
-          </div>
-          <Textarea
-            rows={2}
-            value={data.genPrompt ?? ''}
-            placeholder={
-              upstream.videoCount > 0 || upstream.imageCount > 0
-                ? '输入指令，如：镜头缓慢推近（可留空）'
-                : '补充画面细节（可留空）'
-            }
-            className="nodrag min-h-[44px] px-2 py-1.5 text-xs"
-            onChange={(e) => updateNodeData(id, { genPrompt: e.target.value })}
-          />
-          <Select
-            value={data.genModelId ?? ''}
-            placeholder="选择视频模型"
-            options={enabledModels.map((mm) => ({ value: mm.id, label: mm.name }))}
-            className="nodrag"
-            onChange={(e) => updateNodeData(id, { genModelId: Number(e.target.value) || null })}
-          />
-          <label className="flex items-center gap-2">
-            <span className="meta-mono text-fg-muted">时长</span>
-            <Input
-              type="number"
-              min={1}
-              max={15}
-              value={data.genDuration ?? 5}
-              className="nodrag h-7 w-16 px-2 text-xs"
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                updateNodeData(id, {
-                  genDuration: Number.isFinite(v) ? Math.min(15, Math.max(1, Math.round(v))) : 5,
-                });
-              }}
-            />
-            <span className="meta-mono text-fg-muted">s</span>
-          </label>
-          {data.genStatus === 'running' ? (
-            <div className="flex items-center justify-between px-0.5">
-              <span className="flex items-center gap-2">
-                <ProgressRing progress={data.genProgress ?? 0} size={22} />
-                <span className="meta-mono text-fg-muted">{data.genProgress ?? 0}%</span>
-              </span>
-              <Button variant="ghost" size="sm" className="nodrag" onClick={() => void cancelInplace()}>
-                <Square size={12} /> 取消
-              </Button>
-            </div>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
-              className="nodrag w-full"
-              onClick={() => void runInplaceGenerate(id)}
-            >
-              <Sparkles size={13} /> 生成到本节点
-            </Button>
-          )}
-          {data.genStatus === 'failed' && data.genError && (
-            <p className="text-[11px] leading-snug text-danger">{data.genError}</p>
-          )}
-          <button
-            className="nodrag w-full cursor-pointer text-center text-[11px] text-fg-muted transition-colors hover:text-fg-secondary"
-            onClick={() => setPickerOpen(true)}
-          >
-            或从资产库选择视频
-          </button>
-        </div>
       ) : (
-        <div className="flex items-center justify-center px-3 pb-3 pt-1">
-          <Button variant="secondary" size="sm" className="nodrag" onClick={() => setPickerOpen(true)}>
-            <Film size={13} /> 选择视频
-          </Button>
+        <div
+          className={cn(
+            'mx-2.5 mb-2.5 flex aspect-video cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[8px]',
+            'border border-dashed border-line-strong text-fg-muted transition-colors hover:border-tungsten-500/40',
+            data.genStatus === 'running' && 'border-tungsten-500/40',
+          )}
+        >
+          <Film size={22} className="opacity-60" />
+          <span className="text-[11px]">
+            {data.genStatus === 'running'
+              ? `生成中 ${data.genProgress ?? 0}%`
+              : '选中节点，在下方设置并生成'}
+          </span>
         </div>
       )}
       <Handle type="target" position={Position.Left} />

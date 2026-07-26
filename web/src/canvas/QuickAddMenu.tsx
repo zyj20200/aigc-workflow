@@ -1,12 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Film, Image as ImageIcon, Sparkles, Type } from 'lucide-react';
+import { Film, Image as ImageIcon, Type } from 'lucide-react';
 import type { AppNodeType } from '@/canvas/store';
 
 const ITEMS: { type: AppNodeType; icon: typeof Type; label: string; desc: string }[] = [
   { type: 'text', icon: Type, label: '文本', desc: '提示词输入' },
   { type: 'image', icon: ImageIcon, label: '图片', desc: '从资产库选择' },
   { type: 'video', icon: Film, label: '视频', desc: '从资产库选择' },
-  { type: 'generate', icon: Sparkles, label: '生成', desc: '连接输入后运行' },
 ];
 
 interface Props {
