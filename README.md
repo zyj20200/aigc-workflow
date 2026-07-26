@@ -19,6 +19,7 @@
 要求：Docker ≥ 20 与 Docker Compose v2。
 
 ```bash
+mkdir -p data        # 首次运行：先建数据目录，确保文件归属当前用户
 docker compose up -d --build
 ```
 

@@ -10,6 +10,8 @@ services:
         https_proxy: ''
     image: aigc-workbench:latest
     container_name: aigc-workbench
+    # 以当前用户身份运行，data 目录文件归属宿主用户（首次运行前先 mkdir -p data）
+    user: '1000:1000'
     ports:
       - '8787:8787'
     volumes:
