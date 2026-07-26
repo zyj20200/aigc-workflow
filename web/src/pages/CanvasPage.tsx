@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus, Trash2, Workflow } from 'lucide-react';
+import { FileDown, FileUp, Plus, Trash2, Workflow } from 'lucide-react';
 import type { AssetDTO, CanvasDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { useCanvases } from '@/lib/queries';
@@ -88,6 +88,8 @@ export default function CanvasPage() {
     setSelectedId(id);
   };
 
+  const importInputRef = useRef<HTMLInputElement>(null);
+
   const createCanvas = async () => {
     setCreating(true);
     try {
@@ -99,6 +101,46 @@ export default function CanvasPage() {
       toast.error(err?.message || '创建画布失败');
     } finally {
       setCreating(false);
+    }
+  };
+
+  /** 导出画布为 JSON 文件 */
+  const exportCanvas = async (c: { id: number; name: string }) => {
+    try {
+      await flushSave();
+      const full = await api.get<CanvasDTO>(`/api/canvases/${c.id}`);
+      const blob = new Blob(
+        [JSON.stringify({ app: 'aigc-workbench-canvas', version: 1, name: full.name, doc: full.doc }, null, 2)],
+        { type: 'application/json' },
+      );
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${full.name || '画布'}.canvas.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch (err: any) {
+      toast.error(err?.message || '导出失败');
+    }
+  };
+
+  /** 从 JSON 文件导入为新画布 */
+  const importCanvas = async (file: File) => {
+    try {
+      const json = JSON.parse(await file.text());
+      const doc = json?.doc;
+      if (!doc || !Array.isArray(doc.nodes) || !Array.isArray(doc.edges)) {
+        toast.error('文件格式不对：缺少 doc.nodes / doc.edges');
+        return;
+      }
+      await flushSave();
+      const name = typeof json.name === 'string' && json.name.trim() ? `${json.name.trim()}（导入）` : '导入的画布';
+      const c = await api.post<CanvasDTO>('/api/canvases', { name });
+      await api.patch(`/api/canvases/${c.id}`, { doc: { nodes: doc.nodes, edges: doc.edges } });
+      await qc.invalidateQueries({ queryKey: ['canvases'] });
+      setSelectedId(c.id);
+      toast.success(`已导入「${name}」`);
+    } catch (err: any) {
+      toast.error(err?.message || '导入失败：不是合法的画布 JSON');
     }
   };
 
@@ -151,6 +193,25 @@ export default function CanvasPage() {
             >
               <Plus size={14} /> 新建画布
             </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="mt-1 w-full"
+              onClick={() => importInputRef.current?.click()}
+            >
+              <FileUp size={14} /> 导入画布
+            </Button>
+            <input
+              ref={importInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void importCanvas(f);
+                e.target.value = '';
+              }}
+            />
           </div>
           <div className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-3">
             {(canvases ?? []).map((c) => {
@@ -198,17 +259,30 @@ export default function CanvasPage() {
                       </span>
                     )}
                     {renamingId !== c.id && (
-                      <span
-                        role="button"
-                        title="删除画布"
-                        className="cursor-pointer text-fg-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setDeleteTarget(c);
-                        }}
-                      >
-                        <Trash2 size={13} />
-                      </span>
+                      <>
+                        <span
+                          role="button"
+                          title="导出画布"
+                          className="cursor-pointer text-fg-muted opacity-0 transition-opacity hover:text-fg group-hover:opacity-100"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void exportCanvas(c);
+                          }}
+                        >
+                          <FileDown size={13} />
+                        </span>
+                        <span
+                          role="button"
+                          title="删除画布"
+                          className="cursor-pointer text-fg-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTarget(c);
+                          }}
+                        >
+                          <Trash2 size={13} />
+                        </span>
+                      </>
                     )}
                   </div>
                   <span className="meta-mono text-fg-muted">{formatTime(c.updatedAt)}</span>

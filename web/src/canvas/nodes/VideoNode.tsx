@@ -6,6 +6,7 @@ import { cn, formatDuration } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { AssetPickerDialog } from '@/components/assets/AssetPickerDialog';
 import { useCanvasStore, type VideoFlowNode } from '@/canvas/store';
+import { WidthResizeHandle } from '@/canvas/WidthResizeHandle';
 
 export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
   const updateNodeData = useCanvasStore((s) => s.updateNodeData);
@@ -16,10 +17,11 @@ export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
   return (
     <div
       className={cn(
-        'w-[200px] rounded-card border bg-ink-900 shadow-lg shadow-black/30 transition-colors',
+        'relative w-full rounded-card border bg-ink-900 shadow-lg shadow-black/30 transition-colors',
         selected ? 'border-tungsten-500/60' : 'border-line-strong',
       )}
     >
+      {selected && <WidthResizeHandle id={id} />}
       <div className="flex items-center justify-between px-3 pt-2 pb-1.5">
         <span className="meta-mono text-fg-muted">
           视频{data.assetId != null ? ` #${data.assetId}` : ''}
@@ -64,10 +66,9 @@ export function VideoNode({ id, data, selected }: NodeProps<VideoFlowNode>) {
           )}
         </div>
       ) : (
-        <div className="flex flex-col items-center gap-2 px-3 pb-4 pt-3">
-          <Film size={20} className="text-fg-muted" />
+        <div className="flex items-center justify-center px-3 pb-3 pt-1">
           <Button variant="secondary" size="sm" className="nodrag" onClick={() => setPickerOpen(true)}>
-            选择视频
+            <Film size={13} /> 选择视频
           </Button>
         </div>
       )}

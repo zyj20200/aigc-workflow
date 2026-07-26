@@ -46,6 +46,14 @@ export function genId(prefix = 'n'): string {
   return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/** 各类型节点的默认宽度（节点支持右下角拖拽调宽） */
+export const DEFAULT_NODE_WIDTH: Record<AppNodeType, number> = {
+  text: 200,
+  image: 170,
+  video: 170,
+  generate: 240,
+};
+
 export function defaultNodeData(type: AppNodeType): AppNode['data'] {
   switch (type) {
     case 'text':
@@ -78,6 +86,7 @@ interface CanvasState {
   /** 程序化连线（生成节点 → 结果节点） */
   link: (source: string, target: string) => void;
   updateNodeData: (id: string, patch: Record<string, unknown>) => void;
+  setNodeWidth: (id: string, width: number) => void;
   removeSelected: () => void;
   pasteClipboard: (srcNodes: AppNode[], srcEdges: Edge[]) => void;
 }
@@ -90,12 +99,18 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   setAll: (canvasId, name, nodes, edges) => {
     cancelPendingSave();
-    // 重载时把遗留的 running 态复位；SSE 进度事件到达后会自动恢复
-    const normalized = nodes.map((n) =>
-      n.type === 'generate' && n.data.status === 'running'
-        ? ({ ...n, data: { ...n.data, status: 'idle' } } as AppNode)
-        : n,
-    );
+    clearHistory();
+    // 重载时把遗留的 running 态复位（SSE 进度事件到达后自动恢复）；旧画布节点补默认宽度
+    const normalized = nodes.map((raw) => {
+      let n = raw;
+      if (n.type === 'generate' && n.data.status === 'running') {
+        n = { ...n, data: { ...n.data, status: 'idle' } } as AppNode;
+      }
+      if (n.width == null && n.type) {
+        n = { ...n, width: DEFAULT_NODE_WIDTH[n.type] } as AppNode;
+      }
+      return n;
+    });
     suppressAutosave = true;
     set({ canvasId, name, nodes: normalized, edges });
     suppressAutosave = false;
@@ -105,12 +120,15 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   onEdgesChange: (changes) => set({ edges: applyEdgeChanges(changes, get().edges) }),
 
-  onConnect: (connection) =>
-    set({ edges: addEdge({ ...connection, type: 'smoothstep' }, get().edges) }),
+  onConnect: (connection) => {
+    pushHistory();
+    set({ edges: addEdge({ ...connection, type: 'smoothstep' }, get().edges) });
+  },
 
   addNode: (type, position, data) => {
+    pushHistory();
     const id = genId();
-    const node = { id, type, position, data } as AppNode;
+    const node = { id, type, position, data, width: DEFAULT_NODE_WIDTH[type] } as AppNode;
     set((s) => ({ nodes: [...s.nodes, node] }));
     return id;
   },
@@ -120,24 +138,34 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       edges: [...s.edges, { id: genId('e'), source, target, type: 'smoothstep' }],
     })),
 
-  updateNodeData: (id, patch) =>
+  updateNodeData: (id, patch) => {
+    pushHistoryThrottled(`data:${id}`);
     set((s) => ({
       nodes: s.nodes.map((n) =>
         n.id === id ? ({ ...n, data: { ...n.data, ...patch } } as AppNode) : n,
       ),
+    }));
+  },
+
+  setNodeWidth: (id, width) =>
+    set((s) => ({
+      nodes: s.nodes.map((n) => (n.id === id ? ({ ...n, width } as AppNode) : n)),
     })),
 
-  removeSelected: () =>
-    set((s) => {
+  removeSelected: () => {
+    pushHistory();
+    return set((s) => {
       const removed = new Set(s.nodes.filter((n) => n.selected).map((n) => n.id));
       return {
         nodes: s.nodes.filter((n) => !removed.has(n.id)),
         edges: s.edges.filter((e) => !e.selected && !removed.has(e.source) && !removed.has(e.target)),
       };
-    }),
+    });
+  },
 
-  pasteClipboard: (srcNodes, srcEdges) =>
-    set((s) => {
+  pasteClipboard: (srcNodes, srcEdges) => {
+    pushHistory();
+    return set((s) => {
       const idMap = new Map<string, string>();
       const newNodes = srcNodes.map((n) => {
         const nid = genId();
@@ -170,8 +198,59 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
         nodes: [...s.nodes.map((n) => ({ ...n, selected: false }) as AppNode), ...newNodes],
         edges: [...s.edges.map((e) => ({ ...e, selected: false })), ...newEdges],
       };
-    }),
+    });
+  },
 }));
+
+/* ---------- 撤销 / 重做（50 步） ---------- */
+
+type Snapshot = { nodes: AppNode[]; edges: Edge[] };
+const past: Snapshot[] = [];
+const future: Snapshot[] = [];
+let lastThrottleKey = '';
+let lastThrottleAt = 0;
+
+function snapshot(): Snapshot {
+  const { nodes, edges } = useCanvasStore.getState();
+  return structuredClone({ nodes, edges });
+}
+
+export function pushHistory() {
+  past.push(snapshot());
+  if (past.length > 50) past.shift();
+  future.length = 0;
+}
+
+/** 高频编辑（打字、参数调整）按节点 800ms 合并为一步 */
+function pushHistoryThrottled(key: string) {
+  const now = Date.now();
+  if (key === lastThrottleKey && now - lastThrottleAt < 800) return;
+  lastThrottleKey = key;
+  lastThrottleAt = now;
+  pushHistory();
+}
+
+function clearHistory() {
+  past.length = 0;
+  future.length = 0;
+  lastThrottleKey = '';
+}
+
+export function undoCanvas(): boolean {
+  const prev = past.pop();
+  if (!prev) return false;
+  future.push(snapshot());
+  useCanvasStore.setState({ nodes: prev.nodes, edges: prev.edges });
+  return true;
+}
+
+export function redoCanvas(): boolean {
+  const next = future.pop();
+  if (!next) return false;
+  past.push(snapshot());
+  useCanvasStore.setState({ nodes: next.nodes, edges: next.edges });
+  return true;
+}
 
 /* ---------- 自动保存（1.5s 防抖） ---------- */
 

@@ -17,7 +17,15 @@ import type { AssetDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { useTasksStore } from '@/stores/tasks';
 import { useThemeStore } from '@/stores/theme';
-import { useCanvasStore, defaultNodeData, type AppNode, type AppNodeType } from '@/canvas/store';
+import {
+  useCanvasStore,
+  defaultNodeData,
+  pushHistory,
+  undoCanvas,
+  redoCanvas,
+  type AppNode,
+  type AppNodeType,
+} from '@/canvas/store';
 import { handleTaskUpdate } from '@/canvas/runGenerate';
 import { QuickAddMenu } from '@/canvas/QuickAddMenu';
 import { SelectionToolbar } from '@/canvas/SelectionToolbar';
@@ -117,6 +125,12 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         clip.nodes = clip.nodes.map(
           (n) => ({ ...n, position: { x: n.position.x + 24, y: n.position.y + 24 } }) as AppNode,
         );
+      } else if (key === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        undoCanvas();
+      } else if (key === 'y' || (key === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        redoCanvas();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -244,12 +258,15 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         onEdgesChange={onEdgesChange}
         onConnect={onConnect}
         fitView
-        minZoom={0.15}
+        fitViewOptions={{ maxZoom: 1, padding: 0.2 }}
+        minZoom={0.03}
+        maxZoom={16}
         panOnScroll
         selectionOnDrag
         panOnDrag={[1, 2]}
         zoomOnDoubleClick={false}
         deleteKeyCode={['Delete', 'Backspace']}
+        onNodeDragStart={() => pushHistory()}
         snapToGrid
         snapGrid={[12, 12]}
         connectionLineType={ConnectionLineType.SmoothStep}

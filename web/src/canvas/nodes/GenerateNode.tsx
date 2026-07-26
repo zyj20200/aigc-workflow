@@ -60,7 +60,7 @@ export function GenerateNode({ id, data, selected }: NodeProps<GenerateFlowNode>
   return (
     <div
       className={cn(
-        'w-[240px] rounded-card border bg-ink-900 shadow-lg shadow-black/30 transition-colors',
+        'relative w-full rounded-card border bg-ink-900 shadow-lg shadow-black/30 transition-colors',
         selected ? 'border-tungsten-500/60' : 'border-line-strong',
       )}
     >
