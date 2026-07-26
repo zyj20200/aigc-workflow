@@ -1,9 +1,14 @@
 import { fetchJson } from '../executor.js';
 import { TerminalError, type CustomAdapter, type ResolvedModelConfig } from '../types.js';
 
+/** 多模态内容片段（OpenAI 兼容视觉格式） */
+export type ChatContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } };
+
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
-  content: string;
+  content: string | ChatContentPart[];
 }
 
 /** 规范化 baseUrl：去掉尾部斜杠；若已以 /chat/completions 结尾则原样使用 */

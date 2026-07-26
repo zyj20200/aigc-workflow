@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { chatOnce } from '../llm.js';
+import { chatOnce, describeImage } from '../llm.js';
 
 const expandSchema = z.object({
   text: z.string().max(8000),
@@ -33,6 +33,27 @@ export async function llmRoutes(app: FastifyInstance) {
       return { text: out };
     } catch (err: any) {
       return reply.code(500).send({ error: String(err?.message ?? err) });
+    }
+  });
+
+  /** 图片反推提示词（需要具备视觉能力的文本模型） */
+  app.post('/api/llm/describe', async (req, reply) => {
+    const parsed = z
+      .object({ assetId: z.number().int().positive(), modelConfigId: z.number().int().positive().optional() })
+      .safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: '参数错误：需要 assetId' });
+    }
+    try {
+      const text = await describeImage(parsed.data.modelConfigId, parsed.data.assetId);
+      return { text };
+    } catch (err: any) {
+      const msg = String(err?.message ?? err);
+      // 常见情况：模型不支持视觉输入，给出更可操作的提示
+      const hint = /image|vision|multimodal|不支持|invalid.*content/i.test(msg)
+        ? `${msg}（当前默认文本模型可能不支持看图，请换用视觉多模态模型，如 gpt-4o / qwen-vl / gemini）`
+        : msg;
+      return reply.code(500).send({ error: hint });
     }
   });
 }

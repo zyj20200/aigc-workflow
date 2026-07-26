@@ -12,6 +12,7 @@ import {
   Film,
   ImageDown,
   Play,
+  ScanSearch,
   Square,
 } from 'lucide-react';
 import type { AssetDTO } from '@aigc/shared';
@@ -171,6 +172,26 @@ export function SelectionToolbar() {
     }
   };
 
+  /** 图片反推提示词：多模态模型识图，结果落成文本节点放在图片下方 */
+  const describeImage = async () => {
+    const d = n.data as MediaNodeData;
+    if (d.assetId == null) {
+      toast.error('先为该节点选择一张图片');
+      return;
+    }
+    setBusy('describe');
+    try {
+      const res = await api.post<{ text: string }>('/api/llm/describe', { assetId: d.assetId });
+      const height = (n as any).measured?.height ?? 200;
+      addNode('text', { x: n.position.x, y: n.position.y + height + 40 }, { text: res.text });
+      toast.success('已反推提示词，文本节点在图片下方');
+    } catch (err: any) {
+      toast.error(err?.message || '反推失败');
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const gen = n.type === 'generate' ? (n.data as GenerateNodeData) : null;
   const cancelGen = async () => {
     if (!gen?.taskId) return;
@@ -200,6 +221,13 @@ export function SelectionToolbar() {
           <TB icon={<ImageIcon size={14} />} label="图生图" onClick={() => addGenFrom('i2i')} accent />
           <TB icon={<Clapperboard size={14} />} label="图生视频" onClick={() => addGenFrom('i2v')} accent />
           <Sep />
+          <TB
+            icon={<ScanSearch size={14} />}
+            label="反推提示词"
+            onClick={() => void describeImage()}
+            loading={busy === 'describe'}
+            title="用多模态模型识别图片，生成可复用的提示词文本节点"
+          />
           <TB icon={<Download size={14} />} label="下载" onClick={download} />
         </>
       )}
