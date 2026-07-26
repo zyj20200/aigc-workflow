@@ -70,9 +70,58 @@ export async function videoProjectsRoutes(app: FastifyInstance) {
     const body = (req.body ?? {}) as { name?: string };
     return db()
       .insert(schema.videoProjects)
-      .values({ name: body.name?.trim() || '未命名项目', updatedAt: Date.now() })
+      .values({ name: body.name?.trim() || '未命名项目', targetDuration: 5, updatedAt: Date.now() })
       .returning()
       .get();
+  });
+
+  /** 基于全局上下文（剧本 + 前后分镜）优化单个分镜的画面描述 */
+  app.post('/api/video-projects/:id/shots/:shotId/optimize', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const shotId = String((req.params as any).shotId);
+    let project;
+    try {
+      project = getProject(id);
+    } catch (err: any) {
+      return reply.code(404).send({ error: err.message });
+    }
+    const idx = project.shots.findIndex((s) => s.id === shotId);
+    if (idx < 0) return reply.code(404).send({ error: '分镜不存在' });
+    const shot = project.shots[idx];
+    if (!shot.prompt.trim()) return reply.code(400).send({ error: '该分镜还没有画面描述，先写一句再优化' });
+
+    const context = project.shots
+      .map((s, i) => `镜${i + 1}（${s.duration}s${s.chainTail ? '，续接上一镜结尾' : ''}）${i === idx ? '【待优化】' : ''}：${s.prompt || '（空）'}`)
+      .join('\n');
+    const system = `你是资深分镜师。用户会给出完整剧本和全部分镜，请只优化标记为【待优化】的那一个镜头的画面描述。
+要求：
+1. 与前后镜头保持角色形象、场景、光线、色调的一致，动作自然衔接（尤其注意上一镜的结尾状态和下一镜的开头状态）；
+2. 描述具体、视觉化，包含镜头语言（景别/运镜/构图），适合直接交给视频生成模型；
+3. 只输出优化后的画面描述文本本身，50-150 字，不要编号、引号、解释或 JSON；
+4. 整体风格：${project.style || '不限'}。`;
+    const user = `剧本：\n${project.script || '（无，仅有分镜）'}\n\n完整分镜列表：\n${context}\n\n请输出镜${idx + 1}优化后的画面描述。`;
+
+    let optimized: string;
+    try {
+      const raw = await chatOnce(undefined, system, user);
+      optimized = raw.trim().replace(/^["'「\s]+|["'」\s]+$/g, '').slice(0, 4000);
+      if (!optimized) throw new Error('LLM 返回为空');
+    } catch (err: any) {
+      return reply.code(500).send({ error: `优化失败：${err.message}` });
+    }
+
+    // 写回：重读合并，避免覆盖并发的生成写回
+    const fresh = getProject(id);
+    const target = fresh.shots.find((s) => s.id === shotId);
+    if (target) {
+      target.prompt = optimized;
+      db()
+        .update(schema.videoProjects)
+        .set({ shots: fresh.shots, updatedAt: Date.now() })
+        .where(eq(schema.videoProjects.id, id))
+        .run();
+    }
+    return { prompt: optimized };
   });
 
   app.patch('/api/video-projects/:id', async (req, reply) => {

@@ -15,6 +15,20 @@ interface Props {
 
 type EditablePatch = Partial<Pick<VideoProjectDTO, 'idea' | 'style' | 'targetDuration' | 'script'>>;
 
+/** 常用风格预设（可下拉选择，也可自由输入） */
+const STYLE_PRESETS = [
+  '电影感写实，暖色调',
+  '赛博朋克插画风',
+  '日系动漫风格',
+  '国风水墨',
+  '3D 皮克斯动画',
+  '手绘水彩插画',
+  '黑白胶片纪实',
+  '像素艺术复古',
+  '蒸汽波霓虹',
+  '纪录片自然光',
+];
+
 function clampTarget(v: string | number): number {
   const n = Math.round(Number(v));
   if (!Number.isFinite(n)) return 30;
@@ -132,8 +146,9 @@ export function ScriptStep({ project, onGenerated }: Props) {
       </Field>
 
       <div className="grid grid-cols-[1fr_150px] gap-3">
-        <Field label="风格">
+        <Field label="风格" hint="可下拉选择或自由输入">
           <Input
+            list="video-style-presets"
             value={style}
             placeholder="如：赛博朋克插画风"
             onFocus={() => {
@@ -145,6 +160,11 @@ export function ScriptStep({ project, onGenerated }: Props) {
               if (style !== project.style) void save({ style: style.trim() });
             }}
           />
+          <datalist id="video-style-presets">
+            {STYLE_PRESETS.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
         </Field>
         <Field label="目标总时长" hint="5-600 秒">
           <div className="relative">

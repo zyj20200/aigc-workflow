@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Paintbrush,
   RefreshCw,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
@@ -87,6 +88,25 @@ export function ShotCard({
     if (prompt !== shot.prompt) onPatch({ prompt });
   };
 
+  const [optimizing, setOptimizing] = useState(false);
+  /** 全局视角优化：服务端会带上剧本与全部前后分镜 */
+  const optimizePrompt = async () => {
+    // 先落盘当前编辑，保证优化基于最新文本
+    if (prompt !== shot.prompt) onPatch({ prompt });
+    setOptimizing(true);
+    try {
+      const res = await api.post<{ prompt: string }>(
+        `/api/video-projects/${projectId}/shots/${shot.id}/optimize`,
+      );
+      setPrompt(res.prompt);
+      toast.success('已优化本镜描述');
+    } catch (err: any) {
+      toast.error(err?.message || '优化失败');
+    } finally {
+      setOptimizing(false);
+    }
+  };
+
   const commitDuration = () => {
     durationFocused.current = false;
     const n = Math.round(Number(durationDraft));
@@ -152,16 +172,28 @@ export function ShotCard({
 
       {/* 中列：提示词 + 参数 */}
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
-        <Textarea
-          rows={2}
-          value={prompt}
-          placeholder="该镜头的画面描述（具体、视觉化、含镜头语言）"
-          onFocus={() => {
-            promptFocused.current = true;
-          }}
-          onChange={(e) => setPrompt(e.target.value)}
-          onBlur={commitPrompt}
-        />
+        <div className="relative">
+          <Textarea
+            rows={2}
+            value={prompt}
+            placeholder="该镜头的画面描述（具体、视觉化、含镜头语言）"
+            className="pr-20"
+            onFocus={() => {
+              promptFocused.current = true;
+            }}
+            onChange={(e) => setPrompt(e.target.value)}
+            onBlur={commitPrompt}
+          />
+          <button
+            className="absolute right-1.5 top-1.5 flex items-center gap-1 rounded-[6px] px-2 py-1 text-[11px] text-tungsten-400 transition-colors hover:bg-tungsten-500/12 disabled:opacity-50"
+            title="结合剧本与前后镜头，全局视角优化本镜描述"
+            disabled={optimizing}
+            onClick={() => void optimizePrompt()}
+          >
+            <Sparkles size={12} className={cn(optimizing && 'animate-pulse')} />
+            {optimizing ? '优化中' : 'AI 优化'}
+          </button>
+        </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <label className="flex items-center gap-1.5 text-xs text-fg-secondary">
             时长

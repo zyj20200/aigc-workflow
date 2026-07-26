@@ -76,6 +76,19 @@ describe('video projects routes', () => {
     expect(merged.selectedAssetId).toBe(7);
   });
 
+  it('optimizes a shot prompt with global context and writes it back', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/video-projects/${projectId}/shots/${db().select().from(schema.videoProjects).all().find((r) => r.id === projectId)!.shots[0].id}/optimize`,
+    });
+    expect(res.statusCode).toBe(200);
+    const optimized = res.json().prompt;
+    expect(typeof optimized).toBe('string');
+    expect(optimized.length).toBeGreaterThan(0);
+    const row = db().select().from(schema.videoProjects).all().find((r) => r.id === projectId)!;
+    expect(row.shots[0].prompt).toBe(optimized);
+  });
+
   it('honors explicit client selection among known candidates', async () => {
     const cur = db().select().from(schema.videoProjects).all().find((r) => r.id === projectId)!;
     const next = cur.shots.map((s) => ({ ...s }));
