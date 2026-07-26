@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import { and, desc, eq, like, or, sql, type SQL } from 'drizzle-orm';
 import { db, schema } from '../db/index.js';
 import { assetToDTO, deleteAssetFiles, saveOutputs } from '../assets.js';
+import { extractLastFrame } from '../media/frames.js';
 
 export async function assetsRoutes(app: FastifyInstance) {
   app.get('/api/assets', async (req) => {
@@ -58,6 +59,21 @@ export async function assetsRoutes(app: FastifyInstance) {
     deleteAssetFiles(row);
     db().delete(schema.assets).where(eq(schema.assets.id, id)).run();
     return { ok: true };
+  });
+
+  /** 抽取视频最后一帧为图片资产（画布续接创作用） */
+  app.post('/api/assets/:id/last-frame', async (req, reply) => {
+    const id = Number((req.params as any).id);
+    const row = db().select().from(schema.assets).where(eq(schema.assets.id, id)).get();
+    if (!row) return reply.code(404).send({ error: '资产不存在' });
+    if (row.kind !== 'video') return reply.code(400).send({ error: '只有视频资产可以抽帧' });
+    try {
+      const frameId = await extractLastFrame(id);
+      const frame = db().select().from(schema.assets).where(eq(schema.assets.id, frameId)).get()!;
+      return assetToDTO(frame);
+    } catch (err: any) {
+      return reply.code(500).send({ error: `抽帧失败：${err?.message ?? err}` });
+    }
   });
 
   app.post('/api/assets/upload', async (req, reply) => {

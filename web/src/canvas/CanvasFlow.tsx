@@ -19,6 +19,7 @@ import { useThemeStore } from '@/stores/theme';
 import { useCanvasStore, defaultNodeData, type AppNode, type AppNodeType } from '@/canvas/store';
 import { handleTaskUpdate } from '@/canvas/runGenerate';
 import { QuickAddMenu } from '@/canvas/QuickAddMenu';
+import { SelectionToolbar } from '@/canvas/SelectionToolbar';
 import { TextNode } from '@/canvas/nodes/TextNode';
 import { ImageNode } from '@/canvas/nodes/ImageNode';
 import { VideoNode } from '@/canvas/nodes/VideoNode';
@@ -164,6 +165,7 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
 
   return (
     <div ref={wrapperRef} className="relative h-full w-full" onDoubleClick={onDoubleClick}>
+      <SelectionToolbar />
       <style>{FLOW_OVERRIDES}</style>
       <ReactFlow
         nodes={nodes}
