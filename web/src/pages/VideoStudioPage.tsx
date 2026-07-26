@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { ChevronRight, Clapperboard, Plus, Trash2 } from 'lucide-react';
+import { ChevronRight, Clapperboard, Pencil, Plus, Trash2 } from 'lucide-react';
 import type { VideoProjectDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { useVideoProject, useVideoProjects } from '@/lib/queries';
@@ -30,6 +30,8 @@ export default function VideoStudioPage() {
   const [creating, setCreating] = useState(false);
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState('');
+  const [renamingListId, setRenamingListId] = useState<number | null>(null);
+  const [listNameDraft, setListNameDraft] = useState('');
 
   const { data: project } = useVideoProject(selectedId);
 
@@ -133,6 +135,20 @@ export default function VideoStudioPage() {
     }
   };
 
+  const commitListRename = async (p: VideoProjectDTO) => {
+    setRenamingListId(null);
+    const name = listNameDraft.trim();
+    if (!name || name === p.name) return;
+    try {
+      const row = await api.patch<VideoProjectDTO>(`/api/video-projects/${p.id}`, { name });
+      qc.setQueryData(['video-project', p.id], row);
+      void qc.invalidateQueries({ queryKey: ['video-projects'] });
+      toast.success('已重命名');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '重命名失败');
+    }
+  };
+
   const list = projects ?? [];
 
   return (
@@ -166,35 +182,72 @@ export default function VideoStudioPage() {
                 tabIndex={0}
                 onClick={() => setSelectedId(p.id)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') setSelectedId(p.id);
+                  if (e.key === 'Enter' && renamingListId !== p.id) setSelectedId(p.id);
                 }}
                 className={cn(
                   'group relative mb-1 cursor-pointer rounded-[8px] px-2.5 py-2 transition-colors',
                   p.id === selectedId ? 'bg-ink-800' : 'hover:bg-ink-850',
                 )}
               >
-                <div
-                  className={cn(
-                    'truncate pr-5 text-xs font-medium',
-                    p.id === selectedId ? 'text-fg' : 'text-fg-secondary',
-                  )}
-                >
-                  {p.name}
-                </div>
+                {renamingListId === p.id ? (
+                  <Input
+                    autoFocus
+                    value={listNameDraft}
+                    onChange={(e) => setListNameDraft(e.target.value)}
+                    onClick={(e) => e.stopPropagation()}
+                    onBlur={() => void commitListRename(p)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                      if (e.key === 'Escape') setRenamingListId(null);
+                    }}
+                    className="h-6 px-1.5 text-xs"
+                  />
+                ) : (
+                  <div
+                    className={cn(
+                      'truncate pr-10 text-xs font-medium',
+                      p.id === selectedId ? 'text-fg' : 'text-fg-secondary',
+                    )}
+                    title="双击重命名"
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      setRenamingListId(p.id);
+                      setListNameDraft(p.name);
+                    }}
+                  >
+                    {p.name}
+                  </div>
+                )}
                 <div className="meta-mono mt-0.5 text-fg-muted">
                   {formatTime(p.updatedAt)} · {p.shots.length} 镜
                 </div>
-                <button
-                  type="button"
-                  title="删除项目"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void removeProject(p);
-                  }}
-                  className="absolute right-1.5 top-1.5 cursor-pointer rounded p-1 text-fg-muted opacity-0 transition-opacity hover:text-danger group-hover:opacity-100"
-                >
-                  <Trash2 size={13} />
-                </button>
+                {renamingListId !== p.id && (
+                  <span className="absolute right-1.5 top-1.5 flex opacity-0 transition-opacity group-hover:opacity-100">
+                    <button
+                      type="button"
+                      title="重命名"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setRenamingListId(p.id);
+                        setListNameDraft(p.name);
+                      }}
+                      className="cursor-pointer rounded p-1 text-fg-muted hover:text-fg"
+                    >
+                      <Pencil size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      title="删除项目"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void removeProject(p);
+                      }}
+                      className="cursor-pointer rounded p-1 text-fg-muted hover:text-danger"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </span>
+                )}
               </div>
             ))
           )}
@@ -240,16 +293,29 @@ export default function VideoStudioPage() {
                   className="h-7 w-56 text-sm"
                 />
               ) : (
-                <h1
-                  className="cursor-text truncate text-sm font-semibold"
-                  title="双击重命名"
-                  onDoubleClick={() => {
-                    setNameDraft(project.name);
-                    setEditingName(true);
-                  }}
-                >
-                  {project.name}
-                </h1>
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <h1
+                    className="cursor-text truncate text-sm font-semibold"
+                    title="双击重命名"
+                    onDoubleClick={() => {
+                      setNameDraft(project.name);
+                      setEditingName(true);
+                    }}
+                  >
+                    {project.name}
+                  </h1>
+                  <button
+                    type="button"
+                    title="重命名项目"
+                    onClick={() => {
+                      setNameDraft(project.name);
+                      setEditingName(true);
+                    }}
+                    className="shrink-0 cursor-pointer rounded p-1 text-fg-muted transition-colors hover:text-fg"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                </span>
               )}
               <span className="shrink-0 text-xs text-fg-muted">从剧本到成片</span>
               <span className="flex-1" />
