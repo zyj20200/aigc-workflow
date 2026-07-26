@@ -35,7 +35,8 @@ export const openaiImageAdapter: DeclarativeAdapter = {
     if (!ctx.model.params.noResponseFormat) body.response_format = 'b64_json';
     return {
       url: `${normalizeBase(ctx.model.baseUrl)}/images/generations`,
-      method: 'POST',
+      method: 'POST' as const,
+      timeoutMs: Number(ctx.model.params.timeoutMs) || 600_000,
       headers: { authorization: `Bearer ${ctx.model.apiKey}` },
       body,
     };

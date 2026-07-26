@@ -56,7 +56,13 @@ async function rawFetch(spec: HttpRequestSpec, signal: AbortSignal): Promise<Res
     });
   } catch (err: any) {
     if (signal.aborted) throw new TerminalError('canceled');
-    if (err?.name === 'TimeoutError') throw new RetryableError(`请求超时 (${timeoutMs}ms): ${spec.url}`);
+    if (err?.name === 'TimeoutError') {
+      // 超时不重试：同步生成接口可能已在服务端出图，重试会重复扣费
+      throw new TerminalError(
+        `请求超时（${Math.round(timeoutMs / 1000)} 秒）：接口响应过慢。` +
+          `可在模型配置的「默认参数」里加 {"timeoutMs": 600000} 调大超时`,
+      );
+    }
     throw new RetryableError(`网络错误: ${err?.message || err}`);
   }
   if (res.status === 429 || res.status >= 500) {
@@ -69,7 +75,19 @@ async function rawFetch(spec: HttpRequestSpec, signal: AbortSignal): Promise<Res
 /** 单次 JSON 请求：带 HTML 探测与错误分类（不重试，重试由 fetchJson 包） */
 async function fetchJsonOnce(spec: HttpRequestSpec, signal: AbortSignal): Promise<unknown> {
   const res = await rawFetch(spec, signal);
-  const text = await res.text();
+  let text: string;
+  try {
+    text = await res.text();
+  } catch (err: any) {
+    if (signal.aborted) throw new TerminalError('canceled');
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new TerminalError(
+        `读取响应超时：接口传输过慢（大图 base64 响应常见）。` +
+          `可在模型配置的「默认参数」里加 {"timeoutMs": 600000} 调大超时`,
+      );
+    }
+    throw new RetryableError(`响应读取失败: ${err?.message || err}`);
+  }
   if (isLikelyHtml(text, res.headers.get('content-type'))) {
     throw new TerminalError('接口返回了 HTML 页面，请检查 Base URL 是否配置正确');
   }

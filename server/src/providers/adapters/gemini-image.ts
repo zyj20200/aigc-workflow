@@ -25,7 +25,8 @@ export const geminiImageAdapter: DeclarativeAdapter = {
     }
     return {
       url: `${resolveBase(ctx.model.baseUrl)}/models/${ctx.model.model}:generateContent`,
-      method: 'POST',
+      method: 'POST' as const,
+      timeoutMs: Number(ctx.model.params.timeoutMs) || 600_000,
       headers: { 'x-goog-api-key': ctx.model.apiKey },
       body: {
         contents: [{ parts }],
