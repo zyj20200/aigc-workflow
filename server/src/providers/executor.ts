@@ -151,7 +151,19 @@ export async function runAdapter(
   }
   const d = adapter as DeclarativeAdapter;
   const submitSpec = await d.buildSubmit(input, ctx);
-  const submitJson = await fetchJson(submitSpec, signal);
+  // 同步生成接口（如 OpenAI 兼容绘图）会挂住请求直到出图且不给进度：
+  // 提交期间用时间渐近的伪进度（趋近 90%），避免进度环卡在 1% 造成"卡死"观感
+  const submitStarted = Date.now();
+  const pseudoTimer = setInterval(() => {
+    const t = (Date.now() - submitStarted) / 1000;
+    onProgress(Math.min(90, Math.round(90 * (1 - Math.exp(-t / 75)))));
+  }, 1500);
+  let submitJson: unknown;
+  try {
+    submitJson = await fetchJson(submitSpec, signal);
+  } finally {
+    clearInterval(pseudoTimer);
+  }
   let submit;
   try {
     submit = d.parseSubmit(submitJson);

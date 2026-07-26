@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { SseTaskEvent } from '@aigc/shared';
+import type { SseTaskEvent, TaskDTO } from '@aigc/shared';
+import { api } from '@/lib/api';
 import { useTasksStore } from '@/stores/tasks';
 
 /** 挂在 App 根：订阅任务事件，驱动 store 与查询失效 */
@@ -40,8 +41,32 @@ export function useSSE() {
       };
     };
     connect();
+
+    // 轮询兜底：SSE 事件可能在服务重启/断线窗口丢失，
+    // 只要 store 里还有进行中的任务，就每 5s 对账一次真实状态
+    const reconcile = setInterval(() => {
+      const { tasks, bulkLoad } = useTasksStore.getState();
+      const hasActive = Object.values(tasks).some(
+        (t) => t.status === 'queued' || t.status === 'running',
+      );
+      if (!hasActive) return;
+      void api
+        .get<TaskDTO[]>('/api/tasks?limit=50')
+        .then((rows) => {
+          bulkLoad(rows);
+          if (rows.some((r) => r.status === 'succeeded' && tasks[r.id]?.status !== 'succeeded')) {
+            qc.invalidateQueries({ queryKey: ['assets'] });
+            qc.invalidateQueries({ queryKey: ['video-project'] });
+          }
+        })
+        .catch(() => {
+          /* 服务暂不可达时静默，下轮再试 */
+        });
+    }, 5000);
+
     return () => {
       closed = true;
+      clearInterval(reconcile);
       es?.close();
     };
   }, [upsert, qc]);
