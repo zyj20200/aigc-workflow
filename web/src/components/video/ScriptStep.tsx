@@ -6,6 +6,7 @@ import type { VideoProjectDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Textarea } from '@/components/ui/Input';
+import { ComboBox } from '@/components/ui/ComboBox';
 
 interface Props {
   project: VideoProjectDTO;
@@ -147,24 +148,19 @@ export function ScriptStep({ project, onGenerated }: Props) {
 
       <div className="grid grid-cols-[1fr_150px] gap-3">
         <Field label="风格" hint="可下拉选择或自由输入">
-          <Input
-            list="video-style-presets"
+          <ComboBox
             value={style}
+            options={STYLE_PRESETS}
             placeholder="如：赛博朋克插画风"
             onFocus={() => {
               focusedRef.current = 'style';
             }}
-            onChange={(e) => setStyle(e.target.value)}
-            onBlur={() => {
+            onChange={setStyle}
+            onCommit={(v) => {
               focusedRef.current = null;
-              if (style !== project.style) void save({ style: style.trim() });
+              if (v !== project.style) void save({ style: v.trim() });
             }}
           />
-          <datalist id="video-style-presets">
-            {STYLE_PRESETS.map((s) => (
-              <option key={s} value={s} />
-            ))}
-          </datalist>
         </Field>
         <Field label="目标总时长" hint="5-600 秒">
           <div className="relative">
