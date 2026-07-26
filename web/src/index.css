@@ -1,9 +1,100 @@
 @import 'tailwindcss';
 
+@theme {
+  /* 暗房底色：带暖调的炭黑，让媒体内容突出 */
+  --color-ink-950: #141317;
+  --color-ink-900: #1b1a1f;
+  --color-ink-850: #201f25;
+  --color-ink-800: #26242c;
+  --color-ink-700: #322f3a;
+
+  /* 钨丝灯琥珀：唯一主强调色 */
+  --color-tungsten-300: #f5c97e;
+  --color-tungsten-400: #f2b45c;
+  --color-tungsten-500: #e8a33d;
+  --color-tungsten-600: #c9882b;
+
+  --color-fg: #edecef;
+  --color-fg-secondary: #a7a4ae;
+  --color-fg-muted: #6e6b76;
+
+  --color-line: rgba(255, 255, 255, 0.07);
+  --color-line-strong: rgba(255, 255, 255, 0.14);
+
+  --color-ok: #4ade80;
+  --color-danger: #f87171;
+
+  --font-sans: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  --radius-card: 10px;
+  --radius-control: 8px;
+}
+
 :root {
   color-scheme: dark;
 }
 
+html,
+body,
+#root {
+  height: 100%;
+}
+
 body {
-  @apply bg-zinc-950 text-zinc-100 antialiased;
+  background: var(--color-ink-950);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  font-size: 14px;
+}
+
+/* 数据元信息一律等宽：场记板质感 */
+.meta-mono {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-ink-700);
+  border-radius: 8px;
+  border: 2px solid var(--color-ink-950);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--color-tungsten-500);
+  outline-offset: 1px;
+}
+
+@keyframes pulse-lamp {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 6px 1px rgba(232, 163, 61, 0.55);
+  }
+  50% {
+    opacity: 0.55;
+    box-shadow: 0 0 2px 0 rgba(232, 163, 61, 0.25);
+  }
+}
+.lamp-active {
+  animation: pulse-lamp 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lamp-active {
+    animation: none;
+  }
+  * {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }

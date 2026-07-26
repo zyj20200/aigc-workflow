@@ -1,7 +1,44 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { Toaster } from 'sonner';
+import { Sidebar } from '@/components/layout/Sidebar';
+import { useSSE } from '@/lib/sse';
+import GeneratePage from '@/pages/GeneratePage';
+import CanvasPage from '@/pages/CanvasPage';
+import VideoStudioPage from '@/pages/VideoStudioPage';
+import AssetsPage from '@/pages/AssetsPage';
+import SettingsPage from '@/pages/SettingsPage';
+
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } },
+});
+
+function Shell() {
+  useSSE();
+  return (
+    <div className="flex h-full">
+      <Sidebar />
+      <main className="min-w-0 flex-1 overflow-hidden">
+        <Routes>
+          <Route path="/" element={<Navigate to="/generate" replace />} />
+          <Route path="/generate" element={<GeneratePage />} />
+          <Route path="/canvas" element={<CanvasPage />} />
+          <Route path="/video" element={<VideoStudioPage />} />
+          <Route path="/assets" element={<AssetsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
+        </Routes>
+      </main>
+    </div>
+  );
+}
+
 export default function App() {
   return (
-    <div className="flex h-screen items-center justify-center bg-zinc-950 text-zinc-100">
-      <h1 className="text-2xl font-semibold">AIGC 创作工作台</h1>
-    </div>
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Shell />
+      </BrowserRouter>
+      <Toaster theme="dark" position="bottom-right" richColors toastOptions={{ style: { background: '#1b1a1f' } }} />
+    </QueryClientProvider>
   );
 }
