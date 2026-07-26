@@ -19,8 +19,8 @@ export async function extractLastFrame(videoAssetId: number, signal?: AbortSigna
       timeoutMs: 120_000,
     });
   } catch {
-    // 极短视频可能 -sseof 取不到帧，退化为取首帧后的最后可解码帧
-    await runFfmpeg(['-i', videoPath, '-vf', 'select=eof', '-frames:v', '1', '-q:v', '2', out], {
+    // 极短视频可能 -sseof 取不到帧：全量解码并持续覆盖同一张图，留下最后一帧
+    await runFfmpeg(['-i', videoPath, '-update', '1', '-q:v', '2', out], {
       signal,
       timeoutMs: 120_000,
     });

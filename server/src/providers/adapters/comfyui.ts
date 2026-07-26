@@ -242,14 +242,22 @@ async function executeComfy(
     }
 
     const outputs: MediaOutput[] = [];
-    for (const f of files) {
-      const ext = path.extname(f.filename).slice(1) || (kind === 'video' ? 'mp4' : 'png');
-      const url =
-        `${base}/view?filename=${encodeURIComponent(f.filename)}` +
-        `&subfolder=${encodeURIComponent(f.subfolder ?? '')}` +
-        `&type=${encodeURIComponent(f.type ?? 'output')}`;
-      const file = await fetchBinaryToFile({ url, method: 'GET', headers }, signal, ext);
-      outputs.push({ kind, data: { path: file }, seed: usedSeed ?? input.seed });
+    try {
+      for (const f of files) {
+        const ext = path.extname(f.filename).slice(1) || (kind === 'video' ? 'mp4' : 'png');
+        const url =
+          `${base}/view?filename=${encodeURIComponent(f.filename)}` +
+          `&subfolder=${encodeURIComponent(f.subfolder ?? '')}` +
+          `&type=${encodeURIComponent(f.type ?? 'output')}`;
+        const file = await fetchBinaryToFile({ url, method: 'GET', headers }, signal, ext);
+        outputs.push({ kind, data: { path: file }, seed: usedSeed ?? input.seed });
+      }
+    } catch (err) {
+      // 部分下载失败时清掉已下载的临时文件，避免孤儿
+      for (const o of outputs) {
+        if ('path' in o.data) fs.rmSync(o.data.path, { force: true });
+      }
+      throw err;
     }
     onProgress(100);
     return outputs;

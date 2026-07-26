@@ -1,4 +1,4 @@
-import { eq } from 'drizzle-orm';
+import { eq, and, inArray, like } from 'drizzle-orm';
 import type { ShotDTO, TaskDTO } from '@aigc/shared';
 import { db, schema } from '../db/index.js';
 import { enqueueTask } from '../queue.js';
@@ -74,8 +74,13 @@ export async function generateShot(projectId: number, shotId: string): Promise<T
     parentId: null,
   });
 
-  shot.taskId = task.id;
-  saveShots(projectId, shots);
+  // 写回必须用新读的行：extractLastFrame 挂起期间其他链的完成事件可能已改写 shots
+  const fresh = getProject(projectId).shots;
+  const freshShot = fresh.find((s) => s.id === shotId);
+  if (freshShot) {
+    freshShot.taskId = task.id;
+    saveShots(projectId, fresh);
+  }
   return task;
 }
 
@@ -116,7 +121,7 @@ export async function generateAll(projectId: number): Promise<{ started: number[
 export function initPipelineSubscriber() {
   onTaskUpdated((task) => {
     if (task.origin !== 'pipeline' || !task.originRef?.startsWith('shot:')) return;
-    if (task.status !== 'succeeded' && task.status !== 'failed') return;
+    if (task.status !== 'succeeded' && task.status !== 'failed' && task.status !== 'canceled') return;
 
     const [, pidStr, shotId] = task.originRef.split(':');
     const projectId = Number(pidStr);
@@ -136,17 +141,32 @@ export function initPipelineSubscriber() {
       shot.selectedAssetId = shot.selectedAssetId ?? task.resultAssetIds[0];
       saveShots(projectId, shots);
 
-      // 自动续链：下一镜属于同一条链且未完成 → 继续
+      // 自动续链：跳过链内已完成的镜头，推进到第一个未完成的
       if (autoChainProjects.has(projectId)) {
-        const next = shots[idx + 1];
+        let k = idx + 1;
+        while (k < shots.length && shots[k].chainTail && shots[k].selectedAssetId) k++;
+        const next = shots[k];
         if (next && next.chainTail && !next.selectedAssetId) {
           generateShot(projectId, next.id).catch(() => {
             /* 续链失败：停在当前位置，用户可手动重试 */
           });
+        } else {
+          // 本链走完：若项目已无排队/运行中的分镜任务，撤下自动续链标记
+          const pending = db()
+            .select({ id: schema.tasks.id })
+            .from(schema.tasks)
+            .where(
+              and(
+                inArray(schema.tasks.status, ['queued', 'running']),
+                like(schema.tasks.originRef, `shot:${projectId}:%`),
+              ),
+            )
+            .all();
+          if (!pending.length) autoChainProjects.delete(projectId);
         }
       }
-    } else if (task.status === 'failed') {
-      // 失败即中断该链的自动推进（其他链不受影响；简单起见整个项目停自动链）
+    } else {
+      // 失败/取消即中断该项目的自动推进，避免此后单镜生成意外触发全链
       autoChainProjects.delete(projectId);
     }
   });

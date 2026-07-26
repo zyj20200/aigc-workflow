@@ -27,3 +27,26 @@ export function ensureDirs() {
     fs.mkdirSync(d, { recursive: true });
   }
 }
+
+/**
+ * 清理孤儿临时文件。启动时全清（无任务在跑）；
+ * 运行期只清 mtime 超过 maxAgeMs 的（远大于 15 分钟轮询超时，不会碰到在途下载）。
+ */
+export function sweepTmp(maxAgeMs = 0) {
+  let removed = 0;
+  try {
+    for (const name of fs.readdirSync(TMP_DIR)) {
+      const p = path.join(TMP_DIR, name);
+      try {
+        if (maxAgeMs > 0 && Date.now() - fs.statSync(p).mtimeMs < maxAgeMs) continue;
+        fs.rmSync(p, { recursive: true, force: true });
+        removed++;
+      } catch {
+        /* 单个文件失败不影响其余 */
+      }
+    }
+  } catch {
+    /* tmp 目录不存在等 */
+  }
+  return removed;
+}

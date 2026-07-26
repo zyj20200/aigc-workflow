@@ -38,7 +38,7 @@ function kindFromExt(ext: string): 'image' | 'video' | 'audio' {
   return 'audio';
 }
 
-async function materialize(output: MediaOutput): Promise<{ buffer: Buffer; ext: string }> {
+async function materialize(output: MediaOutput, signal?: AbortSignal): Promise<{ buffer: Buffer; ext: string }> {
   const fallbackExt = output.kind === 'image' ? 'png' : 'mp4';
   const d = output.data;
   if ('base64' in d) {
@@ -47,7 +47,8 @@ async function materialize(output: MediaOutput): Promise<{ buffer: Buffer; ext: 
   if ('path' in d) {
     return { buffer: fs.readFileSync(d.path), ext: extFromUrl(d.path, fallbackExt) };
   }
-  const res = await fetch(d.url, { signal: AbortSignal.timeout(300_000) });
+  const timeout = AbortSignal.timeout(300_000);
+  const res = await fetch(d.url, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
   if (!res.ok) throw new Error(`下载生成结果失败 HTTP ${res.status}: ${d.url.slice(0, 120)}`);
   const mime = res.headers.get('content-type')?.split(';')[0] ?? '';
   const ext = EXT_BY_MIME[mime] ?? extFromUrl(d.url, fallbackExt);
@@ -91,10 +92,12 @@ export async function saveOutputs(
   sourceTaskId: number | null,
   meta: AssetMeta,
   outputs: MediaOutput[],
+  signal?: AbortSignal,
 ): Promise<number[]> {
   const ids: number[] = [];
   for (const output of outputs) {
-    const { buffer, ext } = await materialize(output);
+    if (signal?.aborted) throw new Error('canceled');
+    const { buffer, ext } = await materialize(output, signal);
     const yyyymm = new Date().toISOString().slice(0, 7).replace('-', '');
     const rel = path.join('assets', yyyymm, `${nanoid(12)}.${ext}`);
     const abs = path.join(DATA_DIR, rel);

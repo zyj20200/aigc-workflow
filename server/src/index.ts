@@ -3,7 +3,7 @@ import cors from '@fastify/cors';
 import fastifyStatic from '@fastify/static';
 import multipart from '@fastify/multipart';
 import fs from 'node:fs';
-import { DATA_DIR, PORT, WEB_DIST, ensureDirs } from './config.js';
+import { DATA_DIR, PORT, WEB_DIST, ensureDirs, sweepTmp } from './config.js';
 import { initDb, markInterruptedTasks } from './db/index.js';
 import { seedIfEmpty } from './seed.js';
 import { eventsRoutes } from './routes/events.js';
@@ -41,13 +41,14 @@ export async function buildServer(opts: { dataDir?: string } = {}) {
   initPipelineSubscriber();
   initAssembleRunner();
 
-  // 生成资产静态服务
+  // 生成资产静态服务（仅暴露 assets/thumbs，绝不暴露 app.db / tmp）
   await app.register(fastifyStatic, {
     root: DATA_DIR,
     prefix: '/files/',
     decorateReply: false,
     cacheControl: true,
     maxAge: '7d',
+    allowedPath: (pathName) => pathName.startsWith('/assets/') || pathName.startsWith('/thumbs/'),
   });
 
   // 生产模式：托管前端构建产物
@@ -68,6 +69,8 @@ export async function buildServer(opts: { dataDir?: string } = {}) {
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()!);
 if (isMain) {
   const app = await buildServer();
+  sweepTmp(); // 启动全清孤儿临时文件
+  setInterval(() => sweepTmp(60 * 60 * 1000), 60 * 60 * 1000).unref();
   app.listen({ port: PORT, host: '0.0.0.0' }).catch((err) => {
     app.log.error(err);
     process.exit(1);

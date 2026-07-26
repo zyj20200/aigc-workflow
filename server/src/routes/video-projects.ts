@@ -78,10 +78,33 @@ export async function videoProjectsRoutes(app: FastifyInstance) {
   app.patch('/api/video-projects/:id', async (req, reply) => {
     const parsed = patchSchema.safeParse(req.body);
     if (!parsed.success) return reply.code(400).send({ error: parsed.error.issues[0]?.message ?? '参数错误' });
+    const id = Number((req.params as any).id);
+    const data = { ...parsed.data };
+    // 客户端整表提交 shots 时，合并服务端拥有的字段，避免覆盖生成过程的写回
+    if (data.shots) {
+      const cur = db().select().from(schema.videoProjects).where(eq(schema.videoProjects.id, id)).get();
+      if (!cur) return reply.code(404).send({ error: '项目不存在' });
+      const byId = new Map(cur.shots.map((s) => [s.id, s]));
+      data.shots = data.shots.map((incoming) => {
+        const server = byId.get(incoming.id);
+        if (!server) return incoming;
+        const candidates = [...new Set([...(server.candidateAssetIds ?? []), ...(incoming.candidateAssetIds ?? [])])];
+        return {
+          ...incoming,
+          taskId: server.taskId ?? incoming.taskId ?? null,
+          candidateAssetIds: candidates,
+          // 客户端显式选了候选之一则尊重；否则保留服务端的选片
+          selectedAssetId:
+            incoming.selectedAssetId != null && candidates.includes(incoming.selectedAssetId)
+              ? incoming.selectedAssetId
+              : (server.selectedAssetId ?? incoming.selectedAssetId ?? null),
+        };
+      });
+    }
     const row = db()
       .update(schema.videoProjects)
-      .set({ ...parsed.data, updatedAt: Date.now() })
-      .where(eq(schema.videoProjects.id, Number((req.params as any).id)))
+      .set({ ...data, updatedAt: Date.now() })
+      .where(eq(schema.videoProjects.id, id))
       .returning()
       .get();
     if (!row) return reply.code(404).send({ error: '项目不存在' });

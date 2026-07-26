@@ -111,7 +111,7 @@ const generationRunner: TaskRunner = async (task, { signal, onProgress }) => {
     modelName: model.name,
     protocol: model.protocol,
     taskType: task.type,
-  }, outputs);
+  }, outputs, signal);
 };
 
 function modelConcurrency(modelConfigId: number | null): number {
@@ -156,7 +156,8 @@ async function runTask(row: typeof schema.tasks.$inferSelect) {
     const runner = runners.get(row.type) ?? generationRunner;
     const assetIds = await runner(row, { signal: ac.signal, onProgress });
     if (ac.signal.aborted) {
-      updateTask(row.id, { status: 'canceled', finishedAt: Date.now() });
+      // 取消信号来迟、结果已落库：保留资产关联，任务与资产库保持一致
+      updateTask(row.id, { status: 'canceled', resultAssetIds: assetIds, finishedAt: Date.now() });
     } else {
       updateTask(row.id, {
         status: 'succeeded',

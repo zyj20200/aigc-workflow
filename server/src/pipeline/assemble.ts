@@ -31,6 +31,14 @@ export function initAssembleRunner() {
     const projectId = Number((task.input.extra as any)?.projectId);
     const project = getProject(projectId);
 
+    // 排队期间项目可能被改动，运行时再校验一次
+    if (!project.shots.length) throw new Error('分镜已被清空，请重新提交合成');
+    const nowMissing = project.shots
+      .map((s, i) => (s.selectedAssetId ? null : i + 1))
+      .filter((v): v is number => v !== null);
+    if (nowMissing.length) {
+      throw new Error(`第 ${nowMissing.join('、')} 镜缺少已选片段（项目在排队期间被修改），请重新生成后再合成`);
+    }
     const clips = project.shots.map((s) => getAssetAbsPath(s.selectedAssetId!));
     const musicPath = project.assemble.musicAssetId ? getAssetAbsPath(project.assemble.musicAssetId) : undefined;
 
