@@ -269,9 +269,9 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
         onNodeDragStart={() => pushHistory()}
         snapToGrid
         snapGrid={[12, 12]}
-        connectionLineType={ConnectionLineType.SmoothStep}
+        connectionLineType={ConnectionLineType.Bezier}
         defaultEdgeOptions={{
-          type: 'smoothstep',
+          type: 'default',
           animated: false,
           style: { stroke: 'var(--color-line-strong)' },
         }}

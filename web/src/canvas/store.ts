@@ -111,8 +111,12 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
       }
       return n;
     });
+    // 旧画布的折线边统一迁移为贝塞尔曲线
+    const normalizedEdges = edges.map((e) =>
+      e.type === 'smoothstep' ? { ...e, type: 'default' } : e,
+    );
     suppressAutosave = true;
-    set({ canvasId, name, nodes: normalized, edges });
+    set({ canvasId, name, nodes: normalized, edges: normalizedEdges });
     suppressAutosave = false;
   },
 
@@ -122,7 +126,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   onConnect: (connection) => {
     pushHistory();
-    set({ edges: addEdge({ ...connection, type: 'smoothstep' }, get().edges) });
+    set({ edges: addEdge({ ...connection, type: 'default' }, get().edges) });
   },
 
   addNode: (type, position, data) => {
@@ -135,7 +139,7 @@ export const useCanvasStore = create<CanvasState>((set, get) => ({
 
   link: (source, target) =>
     set((s) => ({
-      edges: [...s.edges, { id: genId('e'), source, target, type: 'smoothstep' }],
+      edges: [...s.edges, { id: genId('e'), source, target, type: 'default' }],
     })),
 
   updateNodeData: (id, patch) => {
