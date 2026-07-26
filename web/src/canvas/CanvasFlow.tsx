@@ -1,0 +1,221 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  Background,
+  BackgroundVariant,
+  ConnectionLineType,
+  Controls,
+  MiniMap,
+  ReactFlow,
+  ReactFlowProvider,
+  useReactFlow,
+  type Edge,
+  type NodeTypes,
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
+import { toast } from 'sonner';
+import type { AssetDTO } from '@aigc/shared';
+import { useTasksStore } from '@/stores/tasks';
+import { useCanvasStore, defaultNodeData, type AppNode, type AppNodeType } from '@/canvas/store';
+import { handleTaskUpdate } from '@/canvas/runGenerate';
+import { QuickAddMenu } from '@/canvas/QuickAddMenu';
+import { TextNode } from '@/canvas/nodes/TextNode';
+import { ImageNode } from '@/canvas/nodes/ImageNode';
+import { VideoNode } from '@/canvas/nodes/VideoNode';
+import { GenerateNode } from '@/canvas/nodes/GenerateNode';
+
+const nodeTypes: NodeTypes = {
+  text: TextNode,
+  image: ImageNode,
+  video: VideoNode,
+  generate: GenerateNode,
+};
+
+const FLOW_OVERRIDES = `
+.react-flow__handle {
+  width: 9px; height: 9px; border-radius: 999px;
+  background: var(--color-ink-700);
+  border: 1.5px solid var(--color-fg-muted);
+}
+.react-flow__handle:hover, .react-flow__handle.connectingto, .react-flow__handle.valid {
+  background: var(--color-tungsten-500);
+  border-color: var(--color-tungsten-400);
+}
+.react-flow__edge-path { stroke-width: 1.5; }
+.react-flow__edge.selected .react-flow__edge-path { stroke: var(--color-tungsten-500) !important; }
+.react-flow__connection-path { stroke: rgba(245, 201, 126, 0.6); }
+.react-flow__controls { box-shadow: none; border: 1px solid var(--color-line-strong); border-radius: 8px; overflow: hidden; }
+.react-flow__controls-button { background: var(--color-ink-900); border-bottom: 1px solid var(--color-line); color: var(--color-fg-secondary); }
+.react-flow__controls-button:hover { background: var(--color-ink-800); }
+.react-flow__controls-button svg { fill: currentColor; }
+.react-flow__minimap { border: 1px solid var(--color-line-strong); border-radius: 8px; overflow: hidden; }
+.react-flow__selection { background: rgba(232, 163, 61, 0.06); border: 1px solid rgba(232, 163, 61, 0.35); }
+.react-flow__nodesselection-rect { background: rgba(232, 163, 61, 0.04); border: 1px dashed rgba(232, 163, 61, 0.35); }
+.react-flow__attribution { background: transparent; color: var(--color-fg-muted); }
+`;
+
+interface Props {
+  /** 从资产库跳转携带的资产：加载完成后放到视口中心 */
+  pendingAsset?: AssetDTO | null;
+  onPendingConsumed?: () => void;
+}
+
+function isTypingTarget(): boolean {
+  const el = document.activeElement as HTMLElement | null;
+  return !!el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable);
+}
+
+function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
+  const canvasId = useCanvasStore((s) => s.canvasId);
+  const nodes = useCanvasStore((s) => s.nodes);
+  const edges = useCanvasStore((s) => s.edges);
+  const onNodesChange = useCanvasStore((s) => s.onNodesChange);
+  const onEdgesChange = useCanvasStore((s) => s.onEdgesChange);
+  const onConnect = useCanvasStore((s) => s.onConnect);
+  const addNode = useCanvasStore((s) => s.addNode);
+  const pasteClipboard = useCanvasStore((s) => s.pasteClipboard);
+
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const clipboardRef = useRef<{ nodes: AppNode[]; edges: Edge[] }>({ nodes: [], edges: [] });
+  const [menu, setMenu] = useState<{ x: number; y: number; flowX: number; flowY: number } | null>(null);
+  const { screenToFlowPosition } = useReactFlow();
+
+  // SSE 任务事件 → 生成节点状态同步
+  useEffect(() => {
+    return useTasksStore.subscribe((state, prev) => {
+      for (const idStr of Object.keys(state.tasks)) {
+        const id = Number(idStr);
+        const task = state.tasks[id];
+        if (task && task !== prev.tasks[id]) void handleTaskUpdate(task);
+      }
+    });
+  }, []);
+
+  // 复制 / 粘贴选中节点
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || isTypingTarget()) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c') {
+        const st = useCanvasStore.getState();
+        const sel = st.nodes.filter((n) => n.selected);
+        if (!sel.length) return;
+        const selIds = new Set(sel.map((n) => n.id));
+        clipboardRef.current = {
+          nodes: sel.map((n) => ({ ...n, data: { ...n.data } }) as AppNode),
+          edges: st.edges.filter((ed) => selIds.has(ed.source) && selIds.has(ed.target)),
+        };
+      } else if (key === 'v') {
+        const clip = clipboardRef.current;
+        if (!clip.nodes.length) return;
+        e.preventDefault();
+        pasteClipboard(clip.nodes, clip.edges);
+        // 连续粘贴时继续错开
+        clip.nodes = clip.nodes.map(
+          (n) => ({ ...n, position: { x: n.position.x + 24, y: n.position.y + 24 } }) as AppNode,
+        );
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pasteClipboard]);
+
+  // 从资产库携带的资产 → 视口中心落节点
+  useEffect(() => {
+    if (!pendingAsset || canvasId == null) return;
+    if (pendingAsset.kind === 'audio') {
+      toast.error('画布暂不支持音频资产');
+      onPendingConsumed?.();
+      return;
+    }
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    const center = rect
+      ? screenToFlowPosition({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 })
+      : { x: 0, y: 0 };
+    addNode(pendingAsset.kind, center, {
+      assetId: pendingAsset.id,
+      url: pendingAsset.url,
+      thumbUrl: pendingAsset.thumbUrl ?? undefined,
+      duration: pendingAsset.duration ?? undefined,
+    });
+    onPendingConsumed?.();
+  }, [pendingAsset, canvasId, addNode, screenToFlowPosition, onPendingConsumed]);
+
+  const onDoubleClick = (e: React.MouseEvent) => {
+    // 仅空白画布区域（pane 本体）触发
+    if (!(e.target as HTMLElement).classList.contains('react-flow__pane')) return;
+    const rect = wrapperRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const flow = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+    setMenu({
+      x: Math.min(e.clientX - rect.left, rect.width - 184),
+      y: Math.min(e.clientY - rect.top, rect.height - 190),
+      flowX: flow.x,
+      flowY: flow.y,
+    });
+  };
+
+  const pickType = (type: AppNodeType) => {
+    if (!menu) return;
+    addNode(type, { x: menu.flowX, y: menu.flowY }, defaultNodeData(type));
+    setMenu(null);
+  };
+
+  return (
+    <div ref={wrapperRef} className="relative h-full w-full" onDoubleClick={onDoubleClick}>
+      <style>{FLOW_OVERRIDES}</style>
+      <ReactFlow
+        nodes={nodes}
+        edges={edges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onConnect={onConnect}
+        fitView
+        minZoom={0.15}
+        panOnScroll
+        selectionOnDrag
+        panOnDrag={[1, 2]}
+        zoomOnDoubleClick={false}
+        deleteKeyCode={['Delete', 'Backspace']}
+        snapToGrid
+        snapGrid={[12, 12]}
+        connectionLineType={ConnectionLineType.SmoothStep}
+        defaultEdgeOptions={{
+          type: 'smoothstep',
+          animated: false,
+          style: { stroke: 'rgba(255,255,255,0.25)' },
+        }}
+        className="bg-ink-950"
+      >
+        <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="#322f3a" />
+        <MiniMap
+          pannable
+          zoomable
+          maskColor="rgba(20,19,23,0.7)"
+          nodeColor="#322f3a"
+          bgColor="#1b1a1f"
+        />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+
+      {canvasId != null && nodes.length === 0 && (
+        <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1.5">
+          <div className="text-sm text-fg-muted">双击任意空白处开始创作</div>
+          <div className="text-xs text-fg-muted/70">文本、图片节点从左侧连入生成节点，结果自动铺开在右侧</div>
+        </div>
+      )}
+
+      {menu && (
+        <QuickAddMenu x={menu.x} y={menu.y} onPick={pickType} onClose={() => setMenu(null)} />
+      )}
+    </div>
+  );
+}
+
+export function CanvasFlow(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <FlowInner {...props} />
+    </ReactFlowProvider>
+  );
+}
