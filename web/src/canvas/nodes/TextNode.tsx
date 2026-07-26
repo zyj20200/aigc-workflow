@@ -9,12 +9,12 @@ import { TextGenPanel } from '@/canvas/TextGenPanel';
 
 export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
   const updateNodeData = useCanvasStore((s) => s.updateNodeData);
+  const taRef = useRef<HTMLTextAreaElement>(null);
 
   /* 本地文本状态：输入框的值同步更新，避免绕 store→ReactFlow 一圈导致光标跳到末尾；
      聚焦期间以本地为准，外部变更（撤销/AI 操作写回）在未聚焦时同步进来 */
   const [localText, setLocalText] = useState(data.text);
   const focusedRef = useRef(false);
-  const resizeStartH = useRef(0);
   useEffect(() => {
     if (!focusedRef.current) setLocalText(data.text);
   }, [data.text]);
@@ -26,7 +26,18 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
         selected ? 'border-tungsten-500/60' : 'border-line-strong',
       )}
     >
-      {selected && <WidthResizeHandle id={id} />}
+      {/* 单手柄同时调节宽度与输入框高度（上下左右拖拽） */}
+      {selected && (
+        <WidthResizeHandle
+          id={id}
+          height={{
+            start: () => taRef.current?.offsetHeight ?? data.textH ?? 64,
+            apply: (h) => updateNodeData(id, { textH: h }),
+            min: 48,
+            max: 900,
+          }}
+        />
+      )}
       <TextGenPanel id={id} data={data} />
       <div className="flex items-center justify-between px-3 pt-2">
         <span className="meta-mono text-fg-muted">文本</span>
@@ -34,10 +45,11 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
       </div>
       <div className="p-2">
         <Textarea
+          ref={taRef}
           rows={2}
           value={localText}
           placeholder="输入提示词…"
-          className="nodrag min-h-[48px] !resize-y overflow-y-auto px-2.5 text-xs"
+          className="nodrag min-h-[48px] overflow-y-auto px-2.5 text-xs"
           style={data.textH ? { height: data.textH } : undefined}
           onFocus={() => {
             focusedRef.current = true;
@@ -53,16 +65,6 @@ export function TextNode({ id, data, selected }: NodeProps<TextFlowNode>) {
               const el = e.currentTarget;
               el.style.height = 'auto';
               el.style.height = `${el.scrollHeight}px`;
-            }
-          }}
-          onPointerDown={(e) => {
-            resizeStartH.current = (e.currentTarget as HTMLTextAreaElement).offsetHeight;
-          }}
-          onPointerUp={(e) => {
-            // 仅当本次按下-抬起期间高度真的变了（= 用户拖了 resize 手柄）才持久化
-            const h = Math.round((e.currentTarget as HTMLTextAreaElement).offsetHeight);
-            if (Math.abs(h - resizeStartH.current) > 3 && h >= 48) {
-              updateNodeData(id, { textH: h });
             }
           }}
         />
