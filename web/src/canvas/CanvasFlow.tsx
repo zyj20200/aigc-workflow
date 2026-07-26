@@ -165,7 +165,6 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
 
   return (
     <div ref={wrapperRef} className="relative h-full w-full" onDoubleClick={onDoubleClick}>
-      <SelectionToolbar />
       <style>{FLOW_OVERRIDES}</style>
       <ReactFlow
         nodes={nodes}
@@ -205,6 +204,7 @@ function FlowInner({ pendingAsset, onPendingConsumed }: Props) {
           bgColor={isLight ? '#ffffff' : '#1b1a1f'}
         />
         <Controls showInteractive={false} />
+        <SelectionToolbar />
       </ReactFlow>
 
       {canvasId != null && nodes.length === 0 && (

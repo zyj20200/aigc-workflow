@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { NodeToolbar, Position } from '@xyflow/react';
 import { toast } from 'sonner';
 import {
   Copy,
@@ -101,10 +102,10 @@ export function SelectionToolbar() {
     pasteClipboard(selected as AppNode[], edges.filter((e) => ids.has(e.source) && ids.has(e.target)));
   };
 
-  /* 多选：只给通用操作 */
+  /* 多选：只给通用操作，工具栏悬浮在选区包围盒上方 */
   if (selected.length > 1) {
     return (
-      <Bar label={`已选 ${selected.length} 个节点`}>
+      <Bar nodeIds={selected.map((s) => s.id)} label={`已选 ${selected.length} 个节点`}>
         <TB icon={<Copy size={14} />} label="复制" onClick={duplicate} />
         <TB icon={<Trash2 size={14} />} label="删除" onClick={removeSelected} />
       </Bar>
@@ -184,7 +185,7 @@ export function SelectionToolbar() {
   const label = [TYPE_LABEL[n.type ?? ''] ?? n.type, dims].filter(Boolean).join(' · ');
 
   return (
-    <Bar label={label}>
+    <Bar nodeIds={n.id} label={label}>
       {n.type === 'text' && (
         <>
           <TB icon={<Sparkles size={14} />} label="AI 扩写" onClick={() => runLLM('expand')} loading={busy === 'expand'} />
@@ -232,12 +233,26 @@ export function SelectionToolbar() {
   );
 }
 
-function Bar({ label, children }: { label: string; children: React.ReactNode }) {
+function Bar({
+  nodeIds,
+  label,
+  children,
+}: {
+  nodeIds: string | string[];
+  label: string;
+  children: React.ReactNode;
+}) {
   return (
-    <div className="pointer-events-auto absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-[12px] border border-line-strong bg-ink-900/95 px-1.5 py-1 shadow-xl backdrop-blur">
+    <NodeToolbar
+      nodeId={nodeIds}
+      isVisible
+      position={Position.Top}
+      offset={10}
+      className="flex items-center gap-0.5 rounded-[12px] border border-line-strong bg-ink-900/95 px-1.5 py-1 shadow-xl backdrop-blur"
+    >
       <span className="meta-mono mr-1 whitespace-nowrap pl-2 text-fg-muted">{label}</span>
       <Sep />
       {children}
-    </div>
+    </NodeToolbar>
   );
 }
