@@ -33,8 +33,8 @@ const patchSchema = z.object({
       transition: z.enum(['cut', 'xfade', 'fadeblack']),
       transitionDuration: z.number().min(0.1).max(2),
       musicAssetId: z.number().nullable().optional(),
-      width: z.number().int().min(256).max(3840),
-      height: z.number().int().min(256).max(2160),
+      width: z.number().int().min(128).max(3840),
+      height: z.number().int().min(128).max(2160),
       fps: z.number().int().min(12).max(60),
     })
     .optional(),
