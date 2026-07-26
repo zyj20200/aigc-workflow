@@ -1,6 +1,15 @@
 import type { ModelKind } from '@aigc/shared';
 import type { ProviderAdapter } from './types.js';
 import { mockImageAdapter, mockVideoAdapter } from './adapters/mock.js';
+import { openaiChatAdapter } from './adapters/openai-chat.js';
+import { openaiImageAdapter } from './adapters/openai-image.js';
+import { geminiImageAdapter } from './adapters/gemini-image.js';
+import { openaiVideoAdapter } from './adapters/openai-video.js';
+import { dashscopeVideoAdapter } from './adapters/dashscope-video.js';
+import { klingVideoAdapter } from './adapters/kling-video.js';
+import { minimaxVideoAdapter } from './adapters/minimax-video.js';
+import { volcengineVideoAdapter } from './adapters/volcengine-video.js';
+import { comfyuiImageAdapter, comfyuiVideoAdapter } from './adapters/comfyui.js';
 
 const adapters = new Map<string, ProviderAdapter>();
 
@@ -24,3 +33,13 @@ export function listProtocols(kind: ModelKind): string[] {
 
 registerAdapter(mockImageAdapter);
 registerAdapter(mockVideoAdapter);
+registerAdapter(openaiChatAdapter);
+registerAdapter(openaiImageAdapter);
+registerAdapter(geminiImageAdapter);
+registerAdapter(openaiVideoAdapter);
+registerAdapter(dashscopeVideoAdapter);
+registerAdapter(klingVideoAdapter);
+registerAdapter(minimaxVideoAdapter);
+registerAdapter(volcengineVideoAdapter);
+registerAdapter(comfyuiImageAdapter);
+registerAdapter(comfyuiVideoAdapter);

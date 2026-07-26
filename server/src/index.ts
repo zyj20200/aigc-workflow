@@ -5,14 +5,19 @@ import multipart from '@fastify/multipart';
 import fs from 'node:fs';
 import { DATA_DIR, PORT, WEB_DIST, ensureDirs } from './config.js';
 import { initDb, markInterruptedTasks } from './db/index.js';
+import { seedIfEmpty } from './seed.js';
 import { eventsRoutes } from './routes/events.js';
 import { tasksRoutes } from './routes/tasks.js';
 import { assetsRoutes } from './routes/assets.js';
+import { llmRoutes } from './routes/llm.js';
+import { modelConfigsRoutes } from './routes/model-configs.js';
+import { settingsRoutes } from './routes/settings.js';
 
 export async function buildServer(opts: { dataDir?: string } = {}) {
   ensureDirs();
   initDb(opts.dataDir ?? DATA_DIR);
   const interrupted = markInterruptedTasks();
+  seedIfEmpty();
 
   const app = Fastify({ logger: { level: process.env.LOG_LEVEL || 'info' }, bodyLimit: 50 * 1024 * 1024 });
   if (interrupted > 0) app.log.warn(`启动恢复：${interrupted} 个中断任务已标记失败`);
@@ -24,6 +29,9 @@ export async function buildServer(opts: { dataDir?: string } = {}) {
   await app.register(eventsRoutes);
   await app.register(tasksRoutes);
   await app.register(assetsRoutes);
+  await app.register(llmRoutes);
+  await app.register(modelConfigsRoutes);
+  await app.register(settingsRoutes);
 
   // 生成资产静态服务
   await app.register(fastifyStatic, {
