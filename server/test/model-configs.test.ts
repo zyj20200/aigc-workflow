@@ -187,7 +187,7 @@ describe('seed', () => {
     seedIfEmpty();
     const rows = db().select().from(schema.modelConfigs).all();
     const mocks = rows.filter((r) => r.protocol === 'mock');
-    expect(mocks).toHaveLength(2);
+    expect(mocks).toHaveLength(3); // 图片 / 视频 / 文本
     expect(mocks.every((r) => r.enabled)).toBe(true);
     expect(rows.filter((r) => r.protocol !== 'mock').every((r) => !r.enabled)).toBe(true);
     const protocols = new Set(rows.map((r) => r.protocol));
@@ -201,8 +201,10 @@ describe('seed', () => {
     const settings = res.json();
     const mockImage = mocks.find((r) => r.kind === 'image')!;
     const mockVideo = mocks.find((r) => r.kind === 'video')!;
+    const mockText = mocks.find((r) => r.kind === 'text')!;
     expect(settings.defaultImageModelId).toBe(mockImage.id);
     expect(settings.defaultVideoModelId).toBe(mockVideo.id);
+    expect(settings.defaultTextModelId).toBe(mockText.id);
     expect(settings.maxGlobalConcurrency).toBe(4);
   });
 });

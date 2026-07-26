@@ -19,12 +19,32 @@ function resolveTextModelId(modelConfigId: number | undefined): number {
 /**
  * 单轮 LLM 调用。modelConfigId 缺省时使用 settings('app').defaultTextModelId。
  */
+/** Mock 文本模型的离线回复：按系统提示词特征给出可用的确定性输出 */
+function mockChat(system: string, user: string): string {
+  if (system.includes('"script"') || system.includes('shots')) {
+    // 剧本分镜 JSON（视频工作流离线演示）
+    const idea = user.slice(0, 60);
+    return JSON.stringify({
+      script: `【Mock 剧本】围绕「${idea}」展开：开场铺垫、中段推进、结尾收束。`,
+      shots: [
+        { prompt: `开场：${idea}，大远景交代环境，柔和光线`, duration: 5, mode: 't2v' },
+        { prompt: `发展：${idea}，中景跟随主体推进，节奏加快`, duration: 5, mode: 't2v' },
+        { prompt: `结尾：${idea}，特写定格，光线渐暗收束`, duration: 5, mode: 't2v' },
+      ],
+    });
+  }
+  if (system.includes('翻译') || system.includes('英文')) return `[EN] ${user}`;
+  if (system.includes('指令')) return `${user}（已按指令处理 · Mock）`;
+  return `${user}，画面细节丰富、光影层次分明、构图考究、色调统一（Mock 润色）`;
+}
+
 export async function chatOnce(
   modelConfigId: number | undefined,
   system: string,
   user: string,
 ): Promise<string> {
   const model = resolveModelConfig(resolveTextModelId(modelConfigId));
+  if (model.protocol === 'mock') return mockChat(system, user);
   return chatCompletion(
     model,
     [
@@ -48,6 +68,9 @@ export async function describeImage(
   assetId: number,
 ): Promise<string> {
   const model = resolveModelConfig(resolveTextModelId(modelConfigId));
+  if (model.protocol === 'mock') {
+    return `一张构图均衡的图片（资产 #${assetId}），主体清晰、光线柔和、色调和谐，适合作为生成参考（Mock 反推）`;
+  }
   const abs = getAssetAbsPath(assetId);
   const ext = abs.split('.').pop()!.toLowerCase();
   const mime = IMAGE_MIME[ext];

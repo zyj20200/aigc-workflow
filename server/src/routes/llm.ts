@@ -4,7 +4,8 @@ import { chatOnce, describeImage } from '../llm.js';
 
 const expandSchema = z.object({
   text: z.string().max(8000),
-  mode: z.enum(['expand', 'translate']),
+  mode: z.enum(['expand', 'translate', 'custom']),
+  instruction: z.string().max(2000).optional(),
   modelConfigId: z.number().int().positive().optional(),
 });
 
@@ -22,14 +23,25 @@ export async function llmRoutes(app: FastifyInstance) {
   app.post('/api/llm/expand', async (req, reply) => {
     const parsed = expandSchema.safeParse(req.body);
     if (!parsed.success) {
-      return reply.code(400).send({ error: '参数错误：需要 text 与 mode(expand|translate)' });
+      return reply.code(400).send({ error: '参数错误：需要 text 与 mode(expand|translate|custom)' });
     }
-    const { text, mode, modelConfigId } = parsed.data;
+    const { text, mode, instruction, modelConfigId } = parsed.data;
     if (!text.trim()) {
       return reply.code(400).send({ error: '文本不能为空' });
     }
+    let system: string;
+    if (mode === 'custom') {
+      if (!instruction?.trim()) {
+        return reply.code(400).send({ error: '自定义指令不能为空' });
+      }
+      system =
+        '你是文本处理助手。请严格按照下面的指令处理用户给出的文本，只输出处理结果本身，不要解释或引号。指令：' +
+        instruction;
+    } else {
+      system = SYSTEM_PROMPTS[mode];
+    }
     try {
-      const out = await chatOnce(modelConfigId, SYSTEM_PROMPTS[mode], text);
+      const out = await chatOnce(modelConfigId, system, text);
       return { text: out };
     } catch (err: any) {
       return reply.code(500).send({ error: String(err?.message ?? err) });

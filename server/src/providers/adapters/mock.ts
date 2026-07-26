@@ -66,6 +66,19 @@ export const mockImageAdapter: CustomAdapter = {
   },
 };
 
+/** mock 文本：不用于媒体生成；文本处理由 llm.ts 的 mockChat 短路实现 */
+export const mockTextAdapter: CustomAdapter = {
+  protocol: 'mock',
+  kind: 'text',
+  custom: true,
+  async execute() {
+    throw new Error('文本模型不用于媒体生成');
+  },
+  async test() {
+    return { ok: true, message: 'mock 文本模型无需外部服务' };
+  },
+};
+
 /** mock 视频：ffmpeg testsrc2 彩条 + 正弦音轨，时长跟随请求 */
 export const mockVideoAdapter: CustomAdapter = {
   protocol: 'mock',

@@ -1,6 +1,6 @@
 import type { ModelKind } from '@aigc/shared';
 import type { ProviderAdapter } from './types.js';
-import { mockImageAdapter, mockVideoAdapter } from './adapters/mock.js';
+import { mockImageAdapter, mockTextAdapter, mockVideoAdapter } from './adapters/mock.js';
 import { openaiChatAdapter } from './adapters/openai-chat.js';
 import { openaiImageAdapter } from './adapters/openai-image.js';
 import { geminiImageAdapter } from './adapters/gemini-image.js';
@@ -33,6 +33,7 @@ export function listProtocols(kind: ModelKind): string[] {
 
 registerAdapter(mockImageAdapter);
 registerAdapter(mockVideoAdapter);
+registerAdapter(mockTextAdapter);
 registerAdapter(openaiChatAdapter);
 registerAdapter(openaiImageAdapter);
 registerAdapter(geminiImageAdapter);

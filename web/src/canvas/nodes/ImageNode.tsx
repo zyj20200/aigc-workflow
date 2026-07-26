@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Image as ImageIcon, RefreshCw, Sparkles, Square } from 'lucide-react';
+import { Film, Image as ImageIcon, RefreshCw, Sparkles, Square } from 'lucide-react';
 import { toast } from 'sonner';
+import type { AssetDTO } from '@aigc/shared';
 import { api } from '@/lib/api';
 import { useModelConfigs } from '@/lib/queries';
 import { cn } from '@/lib/utils';
@@ -21,20 +22,43 @@ export function ImageNode({ id, data, selected }: NodeProps<ImageFlowNode>) {
   const nodes = useCanvasStore((s) => s.nodes);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [lightbox, setLightbox] = useState(false);
+  const [extracting, setExtracting] = useState(false);
   const src = data.thumbUrl || data.url;
 
-  /* 上游连入情况：有图 → 图生图产出位；有文本 → 文生图产出位 */
+  /* 上游连入情况：有图 → 图生图产出位；有文本 → 文生图产出位；有视频 → 可抽尾帧 */
   const upstream = useMemo(() => {
     const sources = edges
       .filter((e) => e.target === id)
       .map((e) => nodes.find((n) => n.id === e.source))
       .filter((n): n is NonNullable<typeof n> => n != null);
+    const firstVideo = sources.find(
+      (n) => n.type === 'video' && (n.data as MediaNodeData).assetId != null,
+    );
     return {
       imageCount: sources.filter((n) => n.type === 'image' && (n.data as MediaNodeData).assetId != null).length,
       hasText: sources.some((n) => n.type === 'text' && (n.data as TextNodeData).text.trim()),
+      videoAssetId: firstVideo ? ((firstVideo.data as MediaNodeData).assetId as number) : null,
     };
   }, [edges, nodes, id]);
-  const canInplace = data.assetId == null && (upstream.imageCount > 0 || upstream.hasText);
+  const canInplace =
+    data.assetId == null &&
+    (upstream.imageCount > 0 || upstream.hasText || upstream.videoAssetId != null);
+  /* 只连入了视频：生成控件无意义，仅提供抽帧 */
+  const videoOnly =
+    upstream.videoAssetId != null && upstream.imageCount === 0 && !upstream.hasText;
+
+  const extractLastFrame = async () => {
+    if (upstream.videoAssetId == null || extracting) return;
+    setExtracting(true);
+    try {
+      const a = await api.post<AssetDTO>(`/api/assets/${upstream.videoAssetId}/last-frame`);
+      updateNodeData(id, { assetId: a.id, url: a.url, thumbUrl: a.thumbUrl ?? undefined });
+    } catch (err: any) {
+      toast.error(err?.message || '抽取尾帧失败');
+    } finally {
+      setExtracting(false);
+    }
+  };
 
   const { data: imageModels } = useModelConfigs('image');
   const enabledModels = (imageModels ?? []).filter((mm) => mm.enabled);
@@ -84,44 +108,63 @@ export function ImageNode({ id, data, selected }: NodeProps<ImageFlowNode>) {
         /* 就地生成面板（libtv 式产出位）：基于连入图片/文本 + 指令，在本节点内生成 */
         <div className="space-y-1.5 px-2.5 pb-2.5 pt-0.5">
           <div className="meta-mono text-fg-muted">
-            {upstream.imageCount > 0 ? `基于 ${upstream.imageCount} 张连入图片生成` : '基于连入文本生成'}
+            {videoOnly
+              ? '连入视频：可抽取尾帧作为本节点图片'
+              : upstream.imageCount > 0
+                ? `基于 ${upstream.imageCount} 张连入图片生成`
+                : '基于连入文本生成'}
           </div>
-          <Textarea
-            rows={2}
-            value={data.genPrompt ?? ''}
-            placeholder={upstream.imageCount > 0 ? '输入指令，如：将背景改为雪夜' : '补充画面细节（可留空）'}
-            className="nodrag min-h-[44px] px-2 py-1.5 text-xs"
-            onChange={(e) => updateNodeData(id, { genPrompt: e.target.value })}
-          />
-          <Select
-            value={data.genModelId ?? ''}
-            placeholder="选择图片模型"
-            options={enabledModels.map((mm) => ({ value: mm.id, label: mm.name }))}
-            className="nodrag"
-            onChange={(e) => updateNodeData(id, { genModelId: Number(e.target.value) || null })}
-          />
-          {data.genStatus === 'running' ? (
-            <div className="flex items-center justify-between px-0.5">
-              <span className="flex items-center gap-2">
-                <ProgressRing progress={data.genProgress ?? 0} size={22} />
-                <span className="meta-mono text-fg-muted">{data.genProgress ?? 0}%</span>
-              </span>
-              <Button variant="ghost" size="sm" className="nodrag" onClick={() => void cancelInplace()}>
-                <Square size={12} /> 取消
-              </Button>
-            </div>
-          ) : (
+          {!videoOnly && (
+            <>
+              <Textarea
+                rows={2}
+                value={data.genPrompt ?? ''}
+                placeholder={upstream.imageCount > 0 ? '输入指令，如：将背景改为雪夜' : '补充画面细节（可留空）'}
+                className="nodrag min-h-[44px] px-2 py-1.5 text-xs"
+                onChange={(e) => updateNodeData(id, { genPrompt: e.target.value })}
+              />
+              <Select
+                value={data.genModelId ?? ''}
+                placeholder="选择图片模型"
+                options={enabledModels.map((mm) => ({ value: mm.id, label: mm.name }))}
+                className="nodrag"
+                onChange={(e) => updateNodeData(id, { genModelId: Number(e.target.value) || null })}
+              />
+              {data.genStatus === 'running' ? (
+                <div className="flex items-center justify-between px-0.5">
+                  <span className="flex items-center gap-2">
+                    <ProgressRing progress={data.genProgress ?? 0} size={22} />
+                    <span className="meta-mono text-fg-muted">{data.genProgress ?? 0}%</span>
+                  </span>
+                  <Button variant="ghost" size="sm" className="nodrag" onClick={() => void cancelInplace()}>
+                    <Square size={12} /> 取消
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="nodrag w-full"
+                  onClick={() => void runInplaceGenerate(id)}
+                >
+                  <Sparkles size={13} /> 生成到本节点
+                </Button>
+              )}
+              {data.genStatus === 'failed' && data.genError && (
+                <p className="text-[11px] leading-snug text-danger">{data.genError}</p>
+              )}
+            </>
+          )}
+          {upstream.videoAssetId != null && (
             <Button
-              variant="primary"
+              variant="secondary"
               size="sm"
               className="nodrag w-full"
-              onClick={() => void runInplaceGenerate(id)}
+              disabled={extracting}
+              onClick={() => void extractLastFrame()}
             >
-              <Sparkles size={13} /> 生成到本节点
+              <Film size={13} /> {extracting ? '抽帧中…' : '抽取上游视频尾帧'}
             </Button>
-          )}
-          {data.genStatus === 'failed' && data.genError && (
-            <p className="text-[11px] leading-snug text-danger">{data.genError}</p>
           )}
           <button
             className="nodrag w-full cursor-pointer text-center text-[11px] text-fg-muted transition-colors hover:text-fg-secondary"

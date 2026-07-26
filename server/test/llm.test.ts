@@ -211,6 +211,45 @@ describe('POST /api/llm/expand', () => {
     expect(body.messages[0].content).toContain('翻译');
   });
 
+  it('custom mode builds system prompt from instruction and returns processed text', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(chatFixture('悬疑风格的改写结果')));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/llm/expand',
+      payload: { text: '一只猫', mode: 'custom', instruction: '改写成悬疑风格' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ text: '悬疑风格的改写结果' });
+
+    const body = JSON.parse((fetchMock.mock.calls[0] as any)[1].body);
+    expect(body.messages).toHaveLength(2);
+    expect(body.messages[0].role).toBe('system');
+    expect(body.messages[0].content).toContain('改写成悬疑风格');
+    expect(body.messages[1]).toEqual({ role: 'user', content: '一只猫' });
+  });
+
+  it('returns 400 on custom mode without instruction', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/llm/expand',
+      payload: { text: '一只猫', mode: 'custom' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('自定义指令不能为空');
+  });
+
+  it('returns 400 on custom mode with blank instruction', async () => {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/llm/expand',
+      payload: { text: '一只猫', mode: 'custom', instruction: '   ' },
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('自定义指令不能为空');
+  });
+
   it('returns 400 on empty/blank text', async () => {
     const res = await app.inject({
       method: 'POST',

@@ -4,6 +4,7 @@ import { api } from '@/lib/api';
 import {
   useCanvasStore,
   type GenerateNodeData,
+  type GenerateTaskType,
   type MediaNodeData,
   type TextNodeData,
 } from './store';
@@ -101,17 +102,17 @@ export async function runGenerateNode(nodeId: string): Promise<void> {
 }
 
 /**
- * 空图片节点的就地生成：基于连入的图片（图生图）/文本（文生图）与节点内指令，
- * 结果直接填充到该节点（不新建结果节点）。
+ * 空媒体节点的就地生成（图片 / 视频节点均可作为产出位）：
+ * 基于连入的视频/图片/文本与节点内指令，结果直接填充到该节点（不新建结果节点）。
  */
 export async function runInplaceGenerate(nodeId: string): Promise<void> {
   const { nodes, edges, canvasId, updateNodeData } = useCanvasStore.getState();
   const node = nodes.find((n) => n.id === nodeId);
-  if (!node || node.type !== 'image' || canvasId == null) return;
+  if (!node || (node.type !== 'image' && node.type !== 'video') || canvasId == null) return;
   const data = node.data as MediaNodeData;
   if (data.genStatus === 'running') return;
   if (data.genModelId == null) {
-    toast.error('请先选择图片模型');
+    toast.error(node.type === 'video' ? '请先选择视频模型' : '请先选择图片模型');
     return;
   }
 
@@ -127,26 +128,49 @@ export async function runInplaceGenerate(nodeId: string): Promise<void> {
   const imageIds = sources
     .filter((n) => n.type === 'image' && (n.data as MediaNodeData).assetId != null)
     .map((n) => (n.data as MediaNodeData).assetId as number);
+  const videoIds = sources
+    .filter((n) => n.type === 'video' && (n.data as MediaNodeData).assetId != null)
+    .map((n) => (n.data as MediaNodeData).assetId as number);
 
   const prompt = [upstreamText, data.genPrompt?.trim()].filter(Boolean).join('\n');
-  if (!prompt && !imageIds.length) {
-    toast.error('先连入图片/文本，或输入生成指令');
-    return;
-  }
-  if (!prompt && imageIds.length) {
-    toast.error('图生图需要一句指令（例：将背景改为雪夜）');
-    return;
+
+  let type: GenerateTaskType;
+  const input: GenerateInput = { prompt: prompt || undefined };
+  if (node.type === 'video') {
+    // 优先级：连入视频 → v2v；连入图片 → i2v；否则 t2v（需要指令）
+    if (videoIds.length) {
+      type = 'v2v';
+      input.refAssetIds = videoIds;
+    } else if (imageIds.length) {
+      type = 'i2v';
+      input.refAssetIds = imageIds;
+    } else {
+      type = 't2v';
+      if (!prompt) {
+        toast.error('先连入视频/图片/文本，或输入生成指令');
+        return;
+      }
+    }
+    input.duration = Math.min(15, Math.max(1, data.genDuration ?? 5));
+  } else {
+    if (!prompt && !imageIds.length) {
+      toast.error('先连入图片/文本，或输入生成指令');
+      return;
+    }
+    if (!prompt && imageIds.length) {
+      toast.error('图生图需要一句指令（例：将背景改为雪夜）');
+      return;
+    }
+    type = imageIds.length ? 'i2i' : 't2i';
+    input.count = 1;
+    if (imageIds.length) input.refAssetIds = imageIds;
   }
 
   try {
     const task = await api.post<TaskDTO>('/api/generate', {
-      type: imageIds.length ? 'i2i' : 't2i',
+      type,
       modelConfigId: data.genModelId,
-      input: {
-        prompt,
-        count: 1,
-        ...(imageIds.length ? { refAssetIds: imageIds } : {}),
-      },
+      input,
       origin: 'canvas',
       originRef: `canvas:${canvasId}:${nodeId}`,
     });
@@ -172,12 +196,12 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
   if (Number(m[1]) !== st.canvasId) return;
   const nodeId = m[2];
   const node = st.nodes.find(
-    (n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image'),
+    (n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image' || n.type === 'video'),
   );
   if (!node) return;
 
-  // 就地生成路径：图片节点自身是产出位
-  if (node.type === 'image') {
+  // 就地生成路径：图片/视频节点自身是产出位
+  if (node.type === 'image' || node.type === 'video') {
     const mdata = node.data as MediaNodeData;
     if (mdata.genTaskId !== task.id) return;
     if (task.status === 'queued' || task.status === 'running') {
@@ -209,6 +233,7 @@ export async function handleTaskUpdate(task: TaskDTO): Promise<void> {
       assetId: asset.id,
       url: asset.url,
       thumbUrl: asset.thumbUrl ?? undefined,
+      ...(node.type === 'video' ? { duration: asset.duration ?? undefined } : {}),
       genStatus: 'idle',
       genProgress: undefined,
       genError: undefined,
@@ -277,9 +302,11 @@ export async function replayCanvasTasks(canvasId: number): Promise<void> {
     const nodeId = task.originRef.slice(prefix.length);
     const node = useCanvasStore
       .getState()
-      .nodes.find((n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image'));
+      .nodes.find(
+        (n) => n.id === nodeId && (n.type === 'generate' || n.type === 'image' || n.type === 'video'),
+      );
     if (!node) continue;
-    if (node.type === 'image') {
+    if (node.type === 'image' || node.type === 'video') {
       const mdata = node.data as MediaNodeData;
       // 就地生成：任务已终结但结果还没落到节点上 → 补放
       if (mdata.genTaskId !== task.id || mdata.assetId != null) continue;

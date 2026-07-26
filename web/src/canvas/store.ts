@@ -24,6 +24,8 @@ export type MediaNodeData = {
   /** 就地生成（空图片节点作为产出位，参考 libtv）：连入图片/文本后可直接在节点内生成 */
   genPrompt?: string;
   genModelId?: number | null;
+  /** 视频就地生成时长（秒，1-15） */
+  genDuration?: number;
   genStatus?: 'idle' | 'running' | 'failed';
   genTaskId?: number;
   genProgress?: number;

@@ -14,6 +14,7 @@ export function seedIfEmpty(): void {
     const rows: Insert[] = [
       { kind: 'image', name: 'Mock 图片模型', protocol: 'mock', enabled: true, sort: 0, params: {} },
       { kind: 'video', name: 'Mock 视频模型', protocol: 'mock', enabled: true, sort: 1, params: {} },
+      { kind: 'text', name: 'Mock 文本模型', protocol: 'mock', enabled: true, sort: 2, params: {} },
       // —— 以下为示例配置（停用状态），baseUrl 为各提供方文档中的默认入口占位 ——
       { kind: 'text', name: 'OpenAI 兼容·文本', protocol: 'openai-chat', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini', enabled: false, sort: 10, params: {} },
       { kind: 'image', name: 'OpenAI 兼容·图片', protocol: 'openai-image', baseUrl: 'https://api.openai.com/v1', model: 'gpt-image-1', enabled: false, sort: 11, params: {} },
@@ -42,8 +43,13 @@ export function seedIfEmpty(): void {
       .from(schema.modelConfigs)
       .where(and(eq(schema.modelConfigs.protocol, 'mock'), eq(schema.modelConfigs.kind, 'video')))
       .get();
+    const mockText = db()
+      .select({ id: schema.modelConfigs.id })
+      .from(schema.modelConfigs)
+      .where(and(eq(schema.modelConfigs.protocol, 'mock'), eq(schema.modelConfigs.kind, 'text')))
+      .get();
     const value = {
-      defaultTextModelId: null,
+      defaultTextModelId: mockText?.id ?? null,
       defaultImageModelId: mockImage?.id ?? null,
       defaultVideoModelId: mockVideo?.id ?? null,
       maxGlobalConcurrency: 4,
