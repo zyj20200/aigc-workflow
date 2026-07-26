@@ -10,7 +10,8 @@
     "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "playwright": "^1.62.0"
   },
   "packageManager": "pnpm@10.33.0"
 }

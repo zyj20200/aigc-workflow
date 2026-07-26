@@ -10,8 +10,27 @@
 - **资产库**：所有生成/上传内容统一入库，搜索、收藏、查看参数、一键复用
 - **自定义模型配置**：文本/图片/视频三类模型自由添加，Base URL、API Key、默认参数、并发上限均可配；ComfyUI 支持粘贴 workflow JSON + 可视化注入点映射
 - **开箱即用**：内置 mock 模型，不配任何 API Key 也能完整体验全部流程
+- **明暗双主题**：侧边栏一键切换暗色"暗房"/亮色"日光工作室"模式，偏好自动记忆
 
 ## 快速开始
+
+### 方式一：Docker Compose（推荐）
+
+要求：Docker ≥ 20 与 Docker Compose v2。
+
+```bash
+docker compose up -d --build
+```
+
+打开 http://localhost:8787 即可使用。说明：
+
+- 数据（SQLite 数据库 + 生成的媒体文件）持久化在宿主机 `./data` 目录，备份/迁移拷走该目录即可；
+- 升级：拉取新代码后 `docker compose up -d --build` 重建；
+- 查看日志：`docker compose logs -f`；停止：`docker compose down`（数据保留）；
+- **连接宿主机上的 ComfyUI**：容器内无法用 `127.0.0.1` 访问宿主机，模型配置里 Base URL 填 `http://host.docker.internal:8188`；
+- 换端口：修改 `docker-compose.yml` 的 `ports`（如 `'9000:8787'`）。
+
+### 方式二：本机运行
 
 要求：Node.js ≥ 20、pnpm ≥ 9（ffmpeg 无需安装，内置静态版）。
 

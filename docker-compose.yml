@@ -1,0 +1,23 @@
+services:
+  aigc-workbench:
+    build:
+      context: .
+      args:
+        # 覆盖 ~/.docker/config.json 可能注入的宿主代理（容器内 127.0.0.1 不可达）
+        HTTP_PROXY: ''
+        HTTPS_PROXY: ''
+        http_proxy: ''
+        https_proxy: ''
+    image: aigc-workbench:latest
+    container_name: aigc-workbench
+    ports:
+      - '8787:8787'
+    volumes:
+      # 数据库 + 生成的媒体文件全在这里，备份/迁移拷走 ./data 即可
+      - ./data:/app/data
+    environment:
+      - PORT=8787
+    extra_hosts:
+      # 容器内通过 host.docker.internal 访问宿主机服务（如本机 ComfyUI）
+      - 'host.docker.internal:host-gateway'
+    restart: unless-stopped
